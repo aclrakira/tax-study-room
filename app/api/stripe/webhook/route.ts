@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
         ? new Date(sub.trial_end * 1000).toISOString()
         : null;
 
-      await client.models.UserProfile.update({
+      await (client.models.UserProfile as any).update({
         id: userId,
         planStatus: sub.status === 'trialing' ? 'TRIAL' : 'ACTIVE',
         trialEndsAt: trialEndIso,
@@ -43,14 +43,14 @@ export async function POST(req: NextRequest) {
   }
 
   if (event.type === 'invoice.paid') {
-    const invoice = event.data.object as Stripe.Invoice;
+    const invoice = event.data.object as any;
     const subscriptionId = invoice.subscription as string;
     if (subscriptionId) {
-      const { data: users } = await client.models.UserProfile.list({
+      const { data: users } = await (client.models.UserProfile as any).list({
         filter: { stripeSubscriptionId: { eq: subscriptionId } },
       });
-      if (users.length > 0) {
-        await client.models.UserProfile.update({
+      if (users && users.length > 0) {
+        await (client.models.UserProfile as any).update({
           id: users[0].id,
           planStatus: 'ACTIVE',
         });
@@ -65,11 +65,11 @@ export async function POST(req: NextRequest) {
     const obj = event.data.object as any;
     const subscriptionId = obj.id || obj.subscription;
     if (subscriptionId) {
-      const { data: users } = await client.models.UserProfile.list({
+      const { data: users } = await (client.models.UserProfile as any).list({
         filter: { stripeSubscriptionId: { eq: subscriptionId } },
       });
-      if (users.length > 0) {
-        await client.models.UserProfile.update({
+      if (users && users.length > 0) {
+        await (client.models.UserProfile as any).update({
           id: users[0].id,
           planStatus: 'EXPIRED',
         });
