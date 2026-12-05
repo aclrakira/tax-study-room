@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
-import { generateClient } from 'aws-amplify/data';
-import type { Schema } from '@/amplify/data/resource';
-
-const client = generateClient<Schema>();
+import { createClient } from '@supabase/supabase-js';
 
 export async function POST(req: NextRequest) {
   const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
+  const supabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+  );
+
   const body = await req.text();
   const signature = req.headers.get('stripe-signature')!;
 
@@ -32,13 +34,15 @@ export async function POST(req: NextRequest) {
         ? new Date(sub.trial_end * 1000).toISOString()
         : null;
 
-      await (client.models.UserProfile as any).update({
-        id: userId,
-        planStatus: sub.status === 'trialing' ? 'TRIAL' : 'ACTIVE',
-        trialEndsAt: trialEndIso,
-        stripeCustomerId: session.customer as string,
-        stripeSubscriptionId: subscriptionId,
-      });
+      await supabase
+        .from('user_profiles')
+        .update({
+          plan_status: sub.status === 'trialing' ? 'TRIAL' : 'ACTIVE',
+          trial_ends_at: trialEndIso,
+          stripe_customer_id: session.customer as string,
+          stripe_subscription_id: subscriptionId,
+        })
+        .eq('id', userId);
     }
   }
 
@@ -46,15 +50,10 @@ export async function POST(req: NextRequest) {
     const invoice = event.data.object as any;
     const subscriptionId = invoice.subscription as string;
     if (subscriptionId) {
-      const { data: users } = await (client.models.UserProfile as any).list({
-        filter: { stripeSubscriptionId: { eq: subscriptionId } },
-      });
-      if (users && users.length > 0) {
-        await (client.models.UserProfile as any).update({
-          id: users[0].id,
-          planStatus: 'ACTIVE',
-        });
-      }
+      await supabase
+        .from('user_profiles')
+        .update({ plan_status: 'ACTIVE' })
+        .eq('stripe_subscription_id', subscriptionId);
     }
   }
 
@@ -65,15 +64,10 @@ export async function POST(req: NextRequest) {
     const obj = event.data.object as any;
     const subscriptionId = obj.id || obj.subscription;
     if (subscriptionId) {
-      const { data: users } = await (client.models.UserProfile as any).list({
-        filter: { stripeSubscriptionId: { eq: subscriptionId } },
-      });
-      if (users && users.length > 0) {
-        await (client.models.UserProfile as any).update({
-          id: users[0].id,
-          planStatus: 'EXPIRED',
-        });
-      }
+      await supabase
+        .from('user_profiles')
+        .update({ plan_status: 'EXPIRED' })
+        .eq('stripe_subscription_id', subscriptionId);
     }
   }
 
