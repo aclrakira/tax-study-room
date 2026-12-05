@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { getDbClient } from '@/lib/amplifyClient';
+import { supabase } from '@/lib/supabaseClient';
 
 export type RoomMode = 'RANDOM' | 'ORIGINAL' | 'CHAT';
 
@@ -57,22 +57,24 @@ export default function StudyLobby({
 
   const fetchOpenRooms = async () => {
     try {
-      const db = getDbClient();
-      const { data } = await (db.models.StudyRoom as any).list({
-        filter: { status: { eq: 'WAITING' } },
-      });
+      const { data } = await supabase
+        .from('study_rooms')
+        .select('*')
+        .eq('status', 'WAITING')
+        .order('created_at', { ascending: false });
+
       const mapped: ActiveRoom[] = (data || [])
-        .filter((r: any) => (r.currentCount || 1) < (r.maxCapacity || 3))
+        .filter((r: any) => (r.current_count || 1) < (r.max_capacity || 3))
         .map((r: any) => ({
           id: r.id,
-          mode: (r.roomType || 'RANDOM') as RoomMode,
+          mode: (r.room_type || 'RANDOM') as RoomMode,
           subject: r.subject || '簿記論',
-          chatTheme: r.chatTheme,
-          hostName: r.hostName || '受験生',
-          hostUserId: r.hostUserId,
-          currentMembers: r.currentCount || 1,
-          maxCapacity: r.maxCapacity || 3,
-          zoomUrl: r.zoomUrl || defaultZoomUrl,
+          chatTheme: r.chat_theme,
+          hostName: r.host_name || '受験生',
+          hostUserId: r.host_user_id,
+          currentMembers: r.current_count || 1,
+          maxCapacity: r.max_capacity || 3,
+          zoomUrl: r.zoom_url || defaultZoomUrl,
         }));
       setRooms(mapped);
     } catch {
@@ -90,18 +92,24 @@ export default function StudyLobby({
 
   const createAndEnterRoom = async (mode: RoomMode, subject: string, theme?: string) => {
     try {
-      const db = getDbClient();
-      const { data: created } = await (db.models.StudyRoom as any).create({
-        roomType: mode,
-        subject,
-        chatTheme: theme || null,
-        hostUserId: userId,
-        hostName: userName,
-        status: 'WAITING',
-        maxCapacity: 3,
-        currentCount: 1,
-        zoomUrl: defaultZoomUrl,
-      });
+      const { data: created, error } = await supabase
+        .from('study_rooms')
+        .insert({
+          room_type: mode,
+          subject,
+          chat_theme: theme || null,
+          host_user_id: userId,
+          host_name: userName,
+          status: 'WAITING',
+          max_capacity: 3,
+          current_count: 1,
+          zoom_url: defaultZoomUrl,
+        })
+        .select()
+        .single();
+
+      if (error) throw error;
+
       onJoinRoom({
         id: created.id,
         mode,
@@ -120,13 +128,15 @@ export default function StudyLobby({
 
   const enterExistingRoom = async (room: ActiveRoom) => {
     try {
-      const db = getDbClient();
       const nextCount = room.currentMembers + 1;
-      await (db.models.StudyRoom as any).update({
-        id: room.id,
-        currentCount: nextCount,
-        status: nextCount >= 3 ? 'ACTIVE' : 'WAITING',
-      });
+      await supabase
+        .from('study_rooms')
+        .update({
+          current_count: nextCount,
+          status: nextCount >= 3 ? 'ACTIVE' : 'WAITING',
+        })
+        .eq('id', room.id);
+
       onJoinRoom({ ...room, currentMembers: nextCount });
     } catch {
       onJoinRoom(room);
