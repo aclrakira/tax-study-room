@@ -10,13 +10,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'ユーザー情報が不足しています' }, { status: 400 });
     }
 
+    const rawAppUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://tax-study-room.vercel.app';
+    const appUrl = rawAppUrl.startsWith('http') ? rawAppUrl.replace(/\/$/, '') : `https://${rawAppUrl.replace(/\/$/, '')}`;
+    const priceId = process.env.STRIPE_PRICE_ID_2000 || process.env.STRIPE_PRICE_ID;
+
     const session = await stripe.checkout.sessions.create({
       mode: 'subscription',
       payment_method_types: ['card'],
       customer_email: email,
       line_items: [
         {
-          price: process.env.STRIPE_PRICE_ID_2000!,
+          price: priceId!,
           quantity: 1,
         },
       ],
@@ -25,8 +29,8 @@ export async function POST(req: NextRequest) {
         metadata: { userId },
       },
       metadata: { userId },
-      success_url: `${process.env.NEXT_PUBLIC_APP_URL}/?checkout=success`,
-      cancel_url: `${process.env.NEXT_PUBLIC_APP_URL}/?checkout=canceled`,
+      success_url: `${appUrl}/?checkout=success`,
+      cancel_url: `${appUrl}/?checkout=canceled`,
     });
 
     return NextResponse.json({ url: session.url });
