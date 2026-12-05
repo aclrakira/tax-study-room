@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { getDbClient } from '@/lib/amplifyClient';
+import { supabase } from '@/lib/supabaseClient';
 
 interface SnsPostItem {
   id: string;
@@ -64,35 +64,40 @@ export default function DashboardAndSns({
 
   const loadSnsAndLeaderboard = async () => {
     try {
-      const db = getDbClient();
-      const { data: postList } = await (db.models.SnsPost as any).list();
-      const mappedPosts: SnsPostItem[] = (postList || [])
-        .map((p: any) => ({
-          id: p.id,
-          authorId: p.authorId,
-          authorName: p.authorName || '受験生',
-          authorTitle: p.authorTitle || '駆け出し受験生',
-          postType: (p.postType || 'X_SHORT') as 'X_SHORT' | 'BLOG',
-          title: p.title,
-          content: p.content,
-          subjectTag: p.subjectTag || '簿記論',
-          studyMinutesAttached: p.studyMinutesAttached,
-          createdAt: p.createdAt ? new Date(p.createdAt).toLocaleString('ja-JP') : '最近',
-        }))
-        .reverse();
+      const { data: postList } = await supabase
+        .from('sns_posts')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(50);
+
+      const mappedPosts: SnsPostItem[] = (postList || []).map((p: any) => ({
+        id: p.id,
+        authorId: p.author_id,
+        authorName: p.author_name || '受験生',
+        authorTitle: p.author_title || '駆け出し受験生',
+        postType: (p.post_type || 'X_SHORT') as 'X_SHORT' | 'BLOG',
+        title: p.title,
+        content: p.content,
+        subjectTag: p.subject_tag || '簿記論',
+        studyMinutesAttached: p.study_minutes_attached,
+        createdAt: p.created_at ? new Date(p.created_at).toLocaleString('ja-JP') : '最近',
+      }));
       setPosts(mappedPosts);
 
-      const { data: users } = await (db.models.UserProfile as any).list({
-        filter: { studySubject: { eq: leaderboardSubject } },
-      });
+      const { data: users } = await supabase
+        .from('user_profiles')
+        .select('user_id, display_name, title_badge, fiscal_year_minutes')
+        .eq('study_subject', leaderboardSubject)
+        .order('fiscal_year_minutes', { ascending: false })
+        .limit(20);
+
       const ranked = (users || [])
-        .filter((u: any) => !blockedUserIds.includes(u.userId))
+        .filter((u: any) => !blockedUserIds.includes(u.user_id))
         .map((u: any) => ({
-          name: u.userId === userId ? `${u.displayName}（あなた）` : u.displayName,
-          title: u.titleBadge || '駆け出し受験生',
-          hours: Math.round(((u.fiscalYearMinutes || 0) / 60) * 10) / 10,
+          name: u.user_id === userId ? `${u.display_name}（あなた）` : u.display_name,
+          title: u.title_badge || '駆け出し受験生',
+          hours: Math.round(((u.fiscal_year_minutes || 0) / 60) * 10) / 10,
         }))
-        .sort((a: any, b: any) => b.hours - a.hours)
         .slice(0, 10);
       setLeaderboard(ranked);
     } catch {}
@@ -122,16 +127,22 @@ export default function DashboardAndSns({
       return;
     }
     try {
-      const db = getDbClient();
-      const { data: created } = await (db.models.SnsPost as any).create({
-        authorId: userId,
-        authorName: userName,
-        authorTitle: userTitle,
-        postType: postMode,
-        title: postMode === 'BLOG' ? blogTitle.trim() : null,
-        content: postContent.trim(),
-        subjectTag: userSubject,
-      });
+      const { data: created, error } = await supabase
+        .from('sns_posts')
+        .insert({
+          author_id: userId,
+          author_name: userName,
+          author_title: userTitle,
+          post_type: postMode,
+          title: postMode === 'BLOG' ? blogTitle.trim() : null,
+          content: postContent.trim(),
+          subject_tag: userSubject,
+        })
+        .select()
+        .single();
+
+      if (error) throw error;
+
       const newPost: SnsPostItem = {
         id: created.id,
         authorId: userId,
