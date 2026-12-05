@@ -1,8 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { getCurrentUser, signOut, fetchUserAttributes } from 'aws-amplify/auth';
-import { ensureAmplifyConfigured, getDbClient } from '@/lib/amplifyClient';
+import { supabase } from '@/lib/supabaseClient';
 import AuthGate from '@/components/AuthGate';
 import SubscriptionGate from '@/components/SubscriptionGate';
 import StudyLobby, { ActiveRoom } from '@/components/StudyLobby';
@@ -33,40 +32,49 @@ export default function HomePage() {
 
   const loadProfileAndBlocks = async (userId: string, email: string) => {
     try {
-      const db = getDbClient();
-      const { data: existing } = await (db.models.UserProfile as any).get({ id: userId });
+      const { data: existing } = await supabase
+        .from('user_profiles')
+        .select('*')
+        .eq('id', userId)
+        .maybeSingle();
 
       if (existing) {
         setUserProfile({
-          userId: existing.userId || userId,
+          userId: existing.user_id || userId,
           email: existing.email || email,
-          displayName: existing.displayName || '受験生',
-          studySubject: existing.studySubject || '簿記論',
-          targetPassYear: existing.targetPassYear || 2027,
-          totalMinutes: existing.fiscalYearMinutes || 0,
-          streakDays: existing.streakDays || 1,
-          titleBadge: existing.titleBadge || '駆け出し受験生',
-          planStatus: (existing.planStatus || 'NONE') as any,
-          trialEndsAt: existing.trialEndsAt || null,
-          stripeCustomerId: existing.stripeCustomerId || null,
+          displayName: existing.display_name || '受験生',
+          studySubject: existing.study_subject || '簿記論',
+          targetPassYear: existing.target_pass_year || 2027,
+          totalMinutes: existing.fiscal_year_minutes || 0,
+          streakDays: existing.streak_days || 1,
+          titleBadge: existing.title_badge || '駆け出し受験生',
+          planStatus: (existing.plan_status || 'NONE') as any,
+          trialEndsAt: existing.trial_ends_at || null,
+          stripeCustomerId: existing.stripe_customer_id || null,
         });
       } else {
-        const { data: created } = await (db.models.UserProfile as any).create({
-          id: userId,
-          userId,
-          email,
-          displayName: email.split('@')[0],
-          studySubject: '簿記論',
-          targetPassYear: 2027,
-          fiscalYearMinutes: 0,
-          streakDays: 1,
-          titleBadge: '駆け出し受験生',
-          planStatus: 'NONE',
-        });
+        const defaultName = email.split('@')[0] || '受験生';
+        const { data: created } = await supabase
+          .from('user_profiles')
+          .insert({
+            id: userId,
+            user_id: userId,
+            email,
+            display_name: defaultName,
+            study_subject: '簿記論',
+            target_pass_year: 2027,
+            fiscal_year_minutes: 0,
+            streak_days: 1,
+            title_badge: '駆け出し受験生',
+            plan_status: 'NONE',
+          })
+          .select()
+          .single();
+
         setUserProfile({
           userId,
           email,
-          displayName: created.displayName,
+          displayName: created?.display_name || defaultName,
           studySubject: '簿記論',
           targetPassYear: 2027,
           totalMinutes: 0,
@@ -78,10 +86,12 @@ export default function HomePage() {
         });
       }
 
-      const { data: blocks } = await (db.models.UserBlock as any).list({
-        filter: { blockerId: { eq: userId } },
-      });
-      setBlockedUserIds((blocks || []).map((b: any) => b.blockedUserId));
+      const { data: blocks } = await supabase
+        .from('user_blocks')
+        .select('blocked_user_id')
+        .eq('blocker_id', userId);
+
+      setBlockedUserIds((blocks || []).map((b: any) => b.blocked_user_id));
     } catch {
       setUserProfile((prev) => ({ ...prev, userId, email }));
     }
@@ -90,12 +100,14 @@ export default function HomePage() {
   useEffect(() => {
     (async () => {
       try {
-        ensureAmplifyConfigured();
-        const current = await getCurrentUser();
-        const attrs = await fetchUserAttributes();
-        const email = attrs.email || '';
-        setAuthUser({ userId: current.userId, email });
-        await loadProfileAndBlocks(current.userId, email);
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.user) {
+          const email = session.user.email || '';
+          setAuthUser({ userId: session.user.id, email });
+          await loadProfileAndBlocks(session.user.id, email);
+        } else {
+          setAuthUser(null);
+        }
       } catch {
         setAuthUser(null);
       } finally {
@@ -111,7 +123,7 @@ export default function HomePage() {
 
   const handleLogout = async () => {
     try {
-      await signOut();
+      await supabase.auth.signOut();
     } catch {}
     setAuthUser(null);
     setCurrentRoom(null);
@@ -135,19 +147,22 @@ export default function HomePage() {
     }));
 
     try {
-      const db = getDbClient();
-      await (db.models.UserProfile as any).update({
-        id: userProfile.userId,
-        fiscalYearMinutes: nextTotal,
-        titleBadge: nextTitle,
-        lastStudyDate: new Date().toISOString().slice(0, 10),
-      });
-      await (db.models.StudyLog as any).create({
-        userId: userProfile.userId,
+      const today = new Date().toISOString().slice(0, 10);
+      await supabase
+        .from('user_profiles')
+        .update({
+          fiscal_year_minutes: nextTotal,
+          title_badge: nextTitle,
+          last_study_date: today,
+        })
+        .eq('id', userProfile.userId);
+
+      await supabase.from('study_logs').insert({
+        user_id: userProfile.userId,
         subject: userProfile.studySubject,
         minutes: addedMinutes,
         source,
-        recordedDate: new Date().toISOString().slice(0, 10),
+        recorded_date: today,
       });
     } catch {}
   };
@@ -167,10 +182,9 @@ export default function HomePage() {
     if (!blockedUserIds.includes(targetUserId)) {
       setBlockedUserIds((prev) => [...prev, targetUserId]);
       try {
-        const db = getDbClient();
-        await (db.models.UserBlock as any).create({
-          blockerId: userProfile.userId,
-          blockedUserId: targetUserId,
+        await supabase.from('user_blocks').insert({
+          blocker_id: userProfile.userId,
+          blocked_user_id: targetUserId,
           reason: isReport ? 'REPORT_AND_BLOCK' : 'BLOCK',
         });
       } catch {}
