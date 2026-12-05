@@ -1,8 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { signIn, signUp, confirmSignUp, getCurrentUser } from 'aws-amplify/auth';
-import { ensureAmplifyConfigured, getDbClient } from '@/lib/amplifyClient';
+import { supabase } from '@/lib/supabaseClient';
 
 const TAX_SUBJECTS = [
   '簿記論',
@@ -34,15 +33,34 @@ export default function AuthGate({ onAuthenticated }: Props) {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
+  const createInitialProfile = async (userId: string, userEmail: string) => {
+    await supabase.from('user_profiles').upsert({
+      id: userId,
+      user_id: userId,
+      email: userEmail,
+      display_name: displayName.trim() || userEmail.split('@')[0],
+      study_subject: studySubject,
+      target_pass_year: targetPassYear,
+      fiscal_year_minutes: 0,
+      streak_days: 1,
+      title_badge: '駆け出し受験生',
+      plan_status: 'NONE',
+    });
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setErrorMsg('');
     try {
-      ensureAmplifyConfigured();
-      await signIn({ username: email, password });
-      const current = await getCurrentUser();
-      onAuthenticated({ userId: current.userId, email });
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+      if (error) throw error;
+      if (data.user) {
+        onAuthenticated({ userId: data.user.id, email: data.user.email || email.trim() });
+      }
     } catch (err: any) {
       setErrorMsg(err.message || 'ログインに失敗しました。メールアドレスとパスワードを確認してください。');
     } finally {
@@ -59,15 +77,20 @@ export default function AuthGate({ onAuthenticated }: Props) {
     setLoading(true);
     setErrorMsg('');
     try {
-      ensureAmplifyConfigured();
-      await signUp({
-        username: email,
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
         password,
-        options: { userAttributes: { email } },
       });
-      setMode('CONFIRM');
+      if (error) throw error;
+
+      if (data.session && data.user) {
+        await createInitialProfile(data.user.id, email.trim());
+        onAuthenticated({ userId: data.user.id, email: email.trim() });
+      } else {
+        setMode('CONFIRM');
+      }
     } catch (err: any) {
-      setErrorMsg(err.message || '新規登録に失敗しました（パスワードは8文字以上・大小英字・数字・記号を含めてください）。');
+      setErrorMsg(err.message || '新規登録に失敗しました（パスワードは8文字以上で入力してください）。');
     } finally {
       setLoading(false);
     }
@@ -78,28 +101,18 @@ export default function AuthGate({ onAuthenticated }: Props) {
     setLoading(true);
     setErrorMsg('');
     try {
-      ensureAmplifyConfigured();
-      await confirmSignUp({ username: email, confirmationCode: confirmCode.trim() });
-      await signIn({ username: email, password });
-      const current = await getCurrentUser();
-      const db = getDbClient();
-
-      await (db.models.UserProfile as any).create({
-        id: current.userId,
-        userId: current.userId,
-        email,
-        displayName: displayName.trim(),
-        studySubject,
-        targetPassYear,
-        fiscalYearMinutes: 0,
-        streakDays: 1,
-        titleBadge: '駆け出し受験生',
-        planStatus: 'NONE',
+      const { data, error } = await supabase.auth.verifyOtp({
+        email: email.trim(),
+        token: confirmCode.trim(),
+        type: 'signup',
       });
-
-      onAuthenticated({ userId: current.userId, email });
+      if (error) throw error;
+      if (data.user) {
+        await createInitialProfile(data.user.id, email.trim());
+        onAuthenticated({ userId: data.user.id, email: email.trim() });
+      }
     } catch (err: any) {
-      setErrorMsg(err.message || '認証コードの確認に失敗しました。');
+      setErrorMsg(err.message || '認証コードの確認に失敗しました。メール内のリンクをクリックした後は「ログイン」タブからログインできます。');
     } finally {
       setLoading(false);
     }
@@ -226,10 +239,11 @@ export default function AuthGate({ onAuthenticated }: Props) {
             />
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">パスワード（8文字以上・英大文字・小文字・数字・記号）</label>
+            <label className="block text-xs text-slate-400 mb-1">パスワード（8文字以上）</label>
             <input
               type="password"
               required
+              minLength={8}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full px-3.5 py-2 bg-slate-800 border border-slate-600 rounded-xl text-sm"
@@ -241,7 +255,7 @@ export default function AuthGate({ onAuthenticated }: Props) {
             disabled={loading}
             className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 font-bold rounded-xl text-sm"
           >
-            {loading ? '登録メール送信中...' : '確認コードを送信して登録する'}
+            {loading ? '登録処理中...' : '無料で新規会員登録する'}
           </button>
         </form>
       )}
@@ -249,7 +263,7 @@ export default function AuthGate({ onAuthenticated }: Props) {
       {mode === 'CONFIRM' && (
         <form onSubmit={handleConfirm} className="space-y-4">
           <p className="text-xs text-slate-300 leading-relaxed">
-            <strong>{email}</strong> 宛に6桁の確認コードを送信しました。メールを確認して入力してください。
+            <strong>{email}</strong> 宛に確認メールを送信しました。メール内の認証コードを入力するか、確認リンクをクリックした後にログインしてください。
           </p>
           <input
             type="text"
