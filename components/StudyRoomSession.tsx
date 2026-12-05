@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { getDbClient } from '@/lib/amplifyClient';
+import { supabase } from '@/lib/supabaseClient';
 import { ActiveRoom } from './StudyLobby';
 
 type Phase = 'DECLARE' | 'STUDYING_MUTED' | 'REFLECT';
@@ -52,30 +52,38 @@ export default function StudyRoomSession({
 
   const syncParticipants = async () => {
     try {
-      const db = getDbClient();
-      const { data: list } = await (db.models.RoomParticipant as any).list({
-        filter: { roomId: { eq: room.id }, isActive: { eq: true } },
-      });
+      const { data: list } = await supabase
+        .from('room_participants')
+        .select('*')
+        .eq('room_id', room.id)
+        .eq('is_active', true);
 
       let currentList = list || [];
-      const alreadyIn = currentList.find((p: any) => p.userId === currentUser.userId);
+      const alreadyIn = currentList.find((p: any) => p.user_id === currentUser.userId);
 
       if (!alreadyIn) {
-        const { data: created } = await (db.models.RoomParticipant as any).create({
-          roomId: room.id,
-          userId: currentUser.userId,
-          displayName: currentUser.displayName,
-          studySubject: currentUser.studySubject,
-          targetPassYear: currentUser.targetPassYear,
-          fiscalYearMinutes: currentUser.fiscalYearMinutes,
-          streakDays: currentUser.streakDays,
-          titleBadge: currentUser.titleBadge,
-          goalDeclaration: '',
-          isMuted: false,
-          isActive: true,
-        });
-        setMyParticipantId(created.id);
-        currentList = [...currentList, created];
+        const { data: created } = await supabase
+          .from('room_participants')
+          .insert({
+            room_id: room.id,
+            user_id: currentUser.userId,
+            display_name: currentUser.displayName,
+            study_subject: currentUser.studySubject,
+            target_pass_year: currentUser.targetPassYear,
+            fiscal_year_minutes: currentUser.fiscalYearMinutes,
+            streak_days: currentUser.streakDays,
+            title_badge: currentUser.titleBadge,
+            goal_declaration: '',
+            is_muted: false,
+            is_active: true,
+          })
+          .select()
+          .single();
+
+        if (created) {
+          setMyParticipantId(created.id);
+          currentList = [...currentList, created];
+        }
       } else {
         setMyParticipantId(alreadyIn.id);
       }
@@ -83,15 +91,15 @@ export default function StudyRoomSession({
       setParticipants(
         currentList.map((p: any) => ({
           id: p.id,
-          userId: p.userId,
-          displayName: p.displayName,
-          studySubject: p.studySubject,
-          targetPassYear: p.targetPassYear || 2027,
-          fiscalYearMinutes: p.fiscalYearMinutes || 0,
-          streakDays: p.streakDays || 1,
-          titleBadge: p.titleBadge || '駆け出し受験生',
-          goalDeclaration: p.goalDeclaration || '',
-          isMuted: Boolean(p.isMuted),
+          userId: p.user_id,
+          displayName: p.display_name,
+          studySubject: p.study_subject,
+          targetPassYear: p.target_pass_year || 2027,
+          fiscalYearMinutes: p.fiscal_year_minutes || 0,
+          streakDays: p.streak_days || 1,
+          titleBadge: p.title_badge || '駆け出し受験生',
+          goalDeclaration: p.goal_declaration || '',
+          isMuted: Boolean(p.is_muted),
         }))
       );
     } catch {
@@ -128,12 +136,13 @@ export default function StudyRoomSession({
     if (!myGoal.trim()) return alert('ルーム終了までにやることを宣言してください。');
     if (myParticipantId) {
       try {
-        const db = getDbClient();
-        await (db.models.RoomParticipant as any).update({
-          id: myParticipantId,
-          goalDeclaration: myGoal.trim(),
-          isMuted: true,
-        });
+        await supabase
+          .from('room_participants')
+          .update({
+            goal_declaration: myGoal.trim(),
+            is_muted: true,
+          })
+          .eq('id', myParticipantId);
       } catch {}
     }
     setPhase('STUDYING_MUTED');
@@ -143,21 +152,24 @@ export default function StudyRoomSession({
   const handleLeaveRoom = async () => {
     const studiedMinutes = Math.max(1, Math.round(elapsedSeconds / 60));
     try {
-      const db = getDbClient();
       if (myParticipantId) {
-        await (db.models.RoomParticipant as any).update({
-          id: myParticipantId,
-          reflectionText: reflection,
-          achievedGoal: achieved,
-          isActive: false,
-        });
+        await supabase
+          .from('room_participants')
+          .update({
+            reflection_text: reflection,
+            achieved_goal: achieved,
+            is_active: false,
+          })
+          .eq('id', myParticipantId);
       }
       const nextCount = Math.max(0, participants.length - 1);
-      await (db.models.StudyRoom as any).update({
-        id: room.id,
-        currentCount: nextCount,
-        status: nextCount === 0 ? 'FINISHED' : 'WAITING',
-      });
+      await supabase
+        .from('study_rooms')
+        .update({
+          current_count: nextCount,
+          status: nextCount === 0 ? 'FINISHED' : 'WAITING',
+        })
+        .eq('id', room.id);
     } catch {}
     onCompleteAndRecord(studiedMinutes);
   };
