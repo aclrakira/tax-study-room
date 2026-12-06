@@ -55,6 +55,7 @@ export async function POST(req: NextRequest) {
         .upsert(
           {
             id: userId,
+            user_id: userId,
             plan_status: sub.status === 'trialing' ? 'TRIAL' : 'ACTIVE',
             trial_ends_at: trialEndIso,
             stripe_customer_id: session.customer as string,
