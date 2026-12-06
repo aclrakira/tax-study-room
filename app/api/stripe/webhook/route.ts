@@ -45,6 +45,16 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      let customerEmail =
+        session.customer_details?.email ||
+        session.customer_email ||
+        '';
+
+      if (!customerEmail) {
+        const { data: authData } = await supabase.auth.admin.getUserById(userId);
+        customerEmail = authData?.user?.email || '';
+      }
+
       const sub = await stripe.subscriptions.retrieve(subscriptionId);
       const trialEndIso = sub.trial_end
         ? new Date(sub.trial_end * 1000).toISOString()
@@ -56,6 +66,7 @@ export async function POST(req: NextRequest) {
           {
             id: userId,
             user_id: userId,
+            email: customerEmail,
             plan_status: sub.status === 'trialing' ? 'TRIAL' : 'ACTIVE',
             trial_ends_at: trialEndIso,
             stripe_customer_id: session.customer as string,
