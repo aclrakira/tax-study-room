@@ -68,13 +68,11 @@ function getScheduleInfo(now: Date) {
   );
   const nextHourStart = new Date(currHourStart.getTime() + 60 * 60 * 1000);
 
-  // 毎時00分〜04分59秒までは開催中の回へ遅刻入室可能
   const isLateWindow = minute < 5;
   const targetStart = isLateWindow ? currHourStart : nextHourStart;
   const targetEnd = new Date(targetStart.getTime() + 50 * 60 * 1000);
   const lateDeadline = new Date(targetStart.getTime() + 5 * 60 * 1000);
 
-  // 毎時50分〜59分59秒は10分間の休憩・雑談開放タイム
   const isBreakChatOpen = minute >= 50;
   const breakStart = new Date(currHourStart.getTime() + 50 * 60 * 1000);
   const breakEnd = nextHourStart;
@@ -104,8 +102,8 @@ export default function StudyLobby({
   const [entrants, setEntrants] = useState<EntrantPreview[]>([]);
   const [loading, setLoading] = useState(true);
   const [joining, setJoining] = useState(false);
+  const [canceling, setCanceling] = useState(false);
 
-  // 1秒ごとに現在時刻を更新してカウントダウン・枠切り替えを自動反映
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
@@ -162,7 +160,45 @@ export default function StudyLobby({
     return () => clearInterval(poll);
   }, [schedule.slotTag, blockedUserIds.length]);
 
-  // 端数が出ても1人ぼっちにしない2〜3人自動振り分け（同科目優先 ＋ 3+1→2+2再編成）
+  // 予約キャンセル処理
+  const handleCancelReservation = async () => {
+    const myEntrant = entrants.find((e) => e.userId === userId);
+    if (!myEntrant || canceling) return;
+
+    if (!window.confirm('この回の自習室予約をキャンセルしますか？')) return;
+
+    setCanceling(true);
+    try {
+      await supabase
+        .from('room_participants')
+        .update({ is_active: false })
+        .eq('room_id', myEntrant.roomId)
+        .eq('user_id', userId);
+
+      const { data: remaining } = await supabase
+        .from('room_participants')
+        .select('id')
+        .eq('room_id', myEntrant.roomId)
+        .eq('is_active', true);
+
+      const nextCount = (remaining || []).length;
+      await supabase
+        .from('study_rooms')
+        .update({
+          current_count: nextCount,
+          status: nextCount === 0 ? 'FINISHED' : 'WAITING',
+        })
+        .eq('id', myEntrant.roomId);
+
+      setEntrants((prev) => prev.filter((e) => e.userId !== userId));
+      alert('予約をキャンセルしました。');
+    } catch (err: any) {
+      alert('キャンセル処理に失敗しました：' + err.message);
+    } finally {
+      setCanceling(false);
+    }
+  };
+
   const handleEnterScheduledSession = async () => {
     if (joining) return;
     setJoining(true);
@@ -173,7 +209,6 @@ export default function StudyLobby({
     const sessionEndMs = currentSchedule.targetEnd.getTime();
 
     try {
-      // 1. 該当時間枠のルーム一覧を取得
       const { data: existingRooms } = await supabase
         .from('study_rooms')
         .select('*')
@@ -195,7 +230,6 @@ export default function StudyLobby({
         activeParts = parts || [];
       }
 
-      // すでにこの時間枠にエントリー済みの場合はその部屋へ復帰
       const alreadyMine = activeParts.find((p: any) => p.user_id === userId);
       if (alreadyMine) {
         const myRoom = rooms.find((r: any) => r.id === alreadyMine.room_id);
@@ -216,7 +250,6 @@ export default function StudyLobby({
         return;
       }
 
-      // 各部屋の最新アクティブ人数を集計
       const roomStates = rooms.map((r: any) => {
         const members = activeParts.filter((p: any) => p.room_id === r.id);
         return {
@@ -226,9 +259,8 @@ export default function StudyLobby({
         };
       });
 
-      // 空き部屋（3人未満）から最適な部屋を選択（同科目優先 ＆ 複数人成立優先）
       const openStates = roomStates.filter((s) => s.count < 3);
-      let chosen =
+      const chosen =
         openStates.find((s) => s.room.subject === userSubject && s.count === 2) ||
         openStates.find((s) => s.room.subject === userSubject && s.count === 1) ||
         openStates.find((s) => s.count === 2) ||
@@ -267,7 +299,6 @@ export default function StudyLobby({
           })
           .eq('id', assignedRoomId);
       } else {
-        // 新しい3人部屋を作成
         const { data: createdRoom, error: createErr } = await supabase
           .from('study_rooms')
           .insert({
@@ -296,7 +327,6 @@ export default function StudyLobby({
           is_active: true,
         });
 
-        // 4人・7人などの端数が出た場合（3人部屋＋1人部屋 → 2人部屋＋2人部屋へ自動再編成）
         const fullRoomState = roomStates.find((s) => s.count === 3);
         if (fullRoomState) {
           const movableMember =
@@ -346,7 +376,6 @@ export default function StudyLobby({
     }
   };
 
-  // 休憩タイム（毎時50分〜00分）限定の雑談部屋入室
   const handleJoinBreakChat = async () => {
     const currentSchedule = getScheduleInfo(new Date());
     if (!currentSchedule.isBreakChatOpen) {
@@ -446,7 +475,7 @@ export default function StudyLobby({
           <HelpButton
             title="定時一斉スタート方式（50分自習＋10分振り返り）"
             description={
-              '利用者の分散を防ぐため、毎時00分に一斉スタート・50分に一斉終了します。\n・同科目優先で2〜3人部屋に自動振り分け（4人なら2人×2に自動分割され、1人ぼっちになりません）\n・遅刻入室は開始5分（05分）まで。50分完了前に途中退室すると学習時間は記録されません。'
+              '利用者の分散を防ぐため、毎時00分に一斉スタート・50分に一斉終了します。\n・同科目優先で2〜3人部屋に自動振り分け（4人なら2人×2に自動分割され、1人ぼっちになりません）\n・予約後もロビーのキャンセルボタンからいつでも取り消し可能です。'
             }
           />
         </div>
@@ -515,7 +544,7 @@ export default function StudyLobby({
             </div>
           </div>
 
-          <div className="lg:col-span-5 bg-slate-950/70 border border-slate-800 rounded-2xl p-5 space-y-3.5 text-center">
+          <div className="lg:col-span-5 bg-slate-950/70 border border-slate-800 rounded-2xl p-5 space-y-3 text-center">
             <div className="text-xs text-slate-400 font-bold">
               {schedule.isLateWindow
                 ? `遅刻入室締切（${lateLimitStr}）まで残り`
@@ -527,18 +556,37 @@ export default function StudyLobby({
                 : formatRemain(schedule.targetStart.getTime() - now.getTime())}
             </div>
 
-            <button
-              type="button"
-              disabled={joining}
-              onClick={handleEnterScheduledSession}
-              className="w-full py-3.5 px-5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-extrabold rounded-xl text-sm shadow-lg transition"
-            >
-              {joining
-                ? 'グループ振り分け中...'
-                : isAlreadyEntered
-                ? `🚪 ${startHourStr}〜${endHourStr}の待機・自習室へ戻る`
-                : `⚡ ${startHourStr}〜${endHourStr}の回にエントリーする`}
-            </button>
+            {isAlreadyEntered ? (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  disabled={joining}
+                  onClick={handleEnterScheduledSession}
+                  className="w-full py-3.5 px-5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-extrabold rounded-xl text-sm shadow-lg transition"
+                >
+                  🚪 {startHourStr}〜{endHourStr}の待機・自習室へ戻る
+                </button>
+                <button
+                  type="button"
+                  disabled={canceling}
+                  onClick={handleCancelReservation}
+                  className="w-full py-2.5 px-4 bg-slate-800 hover:bg-rose-950/80 border border-slate-700 hover:border-rose-500/60 text-slate-300 hover:text-rose-200 font-bold rounded-xl text-xs transition"
+                >
+                  {canceling ? 'キャンセル処理中...' : '❌ 予約をキャンセルする'}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={joining}
+                onClick={handleEnterScheduledSession}
+                className="w-full py-3.5 px-5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-extrabold rounded-xl text-sm shadow-lg transition"
+              >
+                {joining
+                  ? 'グループ振り分け中...'
+                  : `⚡ ${startHourStr}〜${endHourStr}の回にエントリーする`}
+              </button>
+            )}
 
             <div className="text-[11px] text-slate-400 leading-relaxed">
               ※開始前に入室して目標宣言を入力できます。{endHourStr}の終了時刻前に途中退室すると学習時間は記録されません。
@@ -549,7 +597,6 @@ export default function StudyLobby({
 
       {/* 2. 1日の時間割・集中コアタイム案内 ＆ 休憩タイム限定雑談部屋 */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
-        {/* 時間割ルール枠 */}
         <div className="md:col-span-7 relative bg-slate-900 border border-slate-700 rounded-2xl p-5 space-y-3">
           <div className="flex items-center justify-between pr-8">
             <h3 className="font-bold text-base">🗓️ 時間割と集中コアタイム</h3>
@@ -587,7 +634,6 @@ export default function StudyLobby({
           </ul>
         </div>
 
-        {/* 休憩タイム限定・雑談部屋枠 */}
         <div className="md:col-span-5 relative bg-slate-900 border border-slate-700 rounded-2xl p-5 flex flex-col justify-between space-y-4">
           <div className="space-y-2 pr-8">
             <div className="flex items-center gap-2">
