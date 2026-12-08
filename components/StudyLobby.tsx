@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
+import HelpButton from './HelpButton';
 
 export type RoomMode = 'RANDOM' | 'ORIGINAL' | 'CHAT';
 
@@ -174,8 +175,14 @@ export default function StudyLobby({
 
   return (
     <div className="max-w-5xl mx-auto p-4 md:p-6 space-y-8 text-white">
-      <div className="bg-gradient-to-r from-blue-900 to-slate-800 border border-blue-500/40 rounded-2xl p-6 flex flex-col md:flex-row items-center justify-between gap-4">
-        <div>
+      <div className="relative bg-gradient-to-r from-blue-900 to-slate-800 border border-blue-500/40 rounded-2xl p-6 flex flex-col md:flex-row items-center justify-between gap-4">
+        <div className="absolute top-4 right-4">
+          <HelpButton
+            title="ランダムマッチング"
+            description="ボタンを押すだけで、同じ受験科目を勉強している仲間がいる3人部屋へ自動入室します。空き部屋がない場合はあなたが1人目として新しい部屋を自動作成します。"
+          />
+        </div>
+        <div className="pr-8">
           <span className="text-xs font-bold px-2.5 py-1 bg-blue-600 rounded-full">
             3人一組・自動マッチング
           </span>
@@ -186,14 +193,22 @@ export default function StudyLobby({
         </div>
         <button
           onClick={handleRandomMatch}
-          className="w-full md:w-auto px-6 py-3.5 bg-blue-500 hover:bg-blue-400 font-bold rounded-xl shadow-lg whitespace-nowrap transition"
+          className="w-full md:w-auto px-6 py-3.5 bg-blue-500 hover:bg-blue-400 font-bold rounded-xl shadow-lg whitespace-nowrap transition mt-2 md:mt-0"
         >
           ⚡ 同科目優先で今すぐ入室
         </button>
       </div>
 
-      <div className="bg-slate-900 border border-slate-700 rounded-2xl p-6 space-y-4">
-        <h3 className="text-lg font-bold">新しい3人部屋を作成する</h3>
+      <div className="relative bg-slate-900 border border-slate-700 rounded-2xl p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-lg font-bold">新しい3人部屋を作成する</h3>
+          <HelpButton
+            title="新しい3人部屋の作成"
+            description={
+              '【オリジナルルーム】科目を指定して最大3人の自習仲間を募集します。入室前に「今回の目標宣言」が必要です。\n【雑談部屋】勉強の合間の息抜きや情報交換用の部屋です。目標宣言や振り返りなしで気軽に入退室できます。'
+            }
+          />
+        </div>
         <div className="flex gap-2 border-b border-slate-700 pb-3">
           <button
             type="button"
@@ -246,15 +261,21 @@ export default function StudyLobby({
         </form>
       </div>
 
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
+      <div className="relative bg-slate-900/40 border border-slate-800 rounded-2xl p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
           <h3 className="text-lg font-bold">現在入室できる3人一組ルーム（{visibleRooms.length}件）</h3>
-          <button
-            onClick={fetchOpenRooms}
-            className="text-xs px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-300"
-          >
-            🔄 最新の空き状況に更新
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={fetchOpenRooms}
+              className="text-xs px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-300"
+            >
+              🔄 最新の空き状況に更新
+            </button>
+            <HelpButton
+              title="募集中ルーム一覧"
+              description="現在他の受験生が待機している部屋の一覧です。空き席がある部屋を選んで「この部屋に入室する」を押すと合流できます。"
+            />
+          </div>
         </div>
 
         {loading ? (
