@@ -234,7 +234,6 @@ export default function StudyRoomSession({
     onCompleteAndRecord(studiedMinutes);
   };
 
-  // Zoomから戻ってきた（タブにフォーカスが戻った）瞬間に自動退室処理へ進める
   useEffect(() => {
     const handleReturnFromZoom = () => {
       if (document.visibilityState === 'hidden') return;
@@ -263,7 +262,6 @@ export default function StudyRoomSession({
 
   return (
     <div className="max-w-5xl mx-auto p-6 bg-slate-900 text-white rounded-2xl border border-slate-700 space-y-6">
-      {/* ヘッダー枠 */}
       <div className="relative flex flex-wrap items-center justify-between gap-4 border-b border-slate-700 pb-4 pr-10">
         <div className="absolute top-0 right-0">
           <HelpButton
@@ -304,7 +302,6 @@ export default function StudyRoomSession({
         )}
       </div>
 
-      {/* 入室前の目標宣言ゲート（自習室のみ必須） */}
       {!isChatRoom && !hasEntered && (
         <div className="relative bg-slate-800 p-5 rounded-xl border-2 border-blue-500/60 space-y-4">
           <div className="flex items-start justify-between gap-2">
@@ -345,7 +342,6 @@ export default function StudyRoomSession({
         </div>
       )}
 
-      {/* Zoom自習室接続案内枠 */}
       <div className="relative bg-blue-950/60 border border-blue-500/40 rounded-xl p-4 flex flex-col md:flex-row items-center justify-between gap-4 pr-12">
         <div className="absolute top-3 right-3">
           <HelpButton
@@ -390,7 +386,6 @@ export default function StudyRoomSession({
         )}
       </div>
 
-      {/* 3人座席グリッド */}
       <div className="relative space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-slate-400">現在の入室メンバー（最大3名）</span>
@@ -466,7 +461,6 @@ export default function StudyRoomSession({
         </div>
       </div>
 
-      {/* 雑談部屋の退室バー（目標宣言・振り返り不要） */}
       {isChatRoom && hasEntered && (
         <div className="flex flex-wrap justify-between items-center gap-3 bg-slate-800 p-4 rounded-xl border border-emerald-500/30">
           <span className="text-sm text-slate-300">
@@ -481,7 +475,6 @@ export default function StudyRoomSession({
         </div>
       )}
 
-      {/* 自習室の集中自習中バー */}
       {!isChatRoom && hasEntered && phase === 'STUDYING_MUTED' && (
         <div className="flex flex-wrap justify-between items-center gap-3 bg-slate-800 p-4 rounded-xl">
           <span className="text-sm text-slate-300">
@@ -496,7 +489,6 @@ export default function StudyRoomSession({
         </div>
       )}
 
-      {/* 自習室の終了反省・退室完了フェーズ */}
       {!isChatRoom && hasEntered && phase === 'REFLECT' && (
         <div className="bg-slate-800 p-4 rounded-xl border border-emerald-500/40 space-y-3">
           {returnedFromZoom && (
