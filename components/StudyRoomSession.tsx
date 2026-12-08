@@ -235,65 +235,37 @@ export default function StudyRoomSession({
   const visibleParticipants = participants.filter((p) => !blockedUserIds.includes(p.userId));
   const slots = [0, 1, 2].map((idx) => visibleParticipants[idx] || null);
 
+  const steps: Array<{ key: Phase; label: string }> = [
+    { key: 'DECLARE', label: '① 目標宣言' },
+    { key: 'STUDYING_MUTED', label: '② ZOOM自習中' },
+    { key: 'REFLECT', label: '③ 退室時の振り返り（記録完了）' },
+  ];
+
   return (
     <div className="max-w-5xl mx-auto p-6 bg-slate-900 text-white rounded-2xl border border-slate-700 space-y-6">
-      {/* 自習室の現在ステップ表示（画面最上部） */}
+      {/* 現在地ステップバー（自習室のみ表示） */}
       {!isChatRoom && (
-        <div className="bg-slate-950/90 border border-slate-700 rounded-xl p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-bold text-slate-300">
-              📍 現在の進行ステップ（③まで完了して初めて学習時間が記録されます）
-            </span>
-            <span className="text-[11px] text-amber-300 font-semibold">
-              ※Zoomを閉じた時点・途中退室だけでは学習時間は記録されません
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs font-bold">
-            {/* Step 1 */}
-            <div
-              className={`px-3.5 py-2.5 rounded-lg border flex items-center gap-2 transition ${
-                phase === 'DECLARE'
-                  ? 'bg-blue-600/30 border-blue-400 text-white shadow-sm'
-                  : 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
-              }`}
-            >
-              <span className="px-2 py-0.5 rounded bg-slate-900/80 text-[11px]">
-                {phase === 'DECLARE' ? '現在地' : '完了'}
-              </span>
-              <span>① 目標宣言</span>
-            </div>
-
-            {/* Step 2 */}
-            <div
-              className={`px-3.5 py-2.5 rounded-lg border flex items-center gap-2 transition ${
-                phase === 'STUDYING_MUTED'
-                  ? 'bg-blue-600/30 border-blue-400 text-white shadow-sm'
-                  : phase === 'REFLECT'
-                  ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
-                  : 'bg-slate-900/60 border-slate-800 text-slate-500'
-              }`}
-            >
-              <span className="px-2 py-0.5 rounded bg-slate-900/80 text-[11px]">
-                {phase === 'STUDYING_MUTED' ? '現在地' : phase === 'REFLECT' ? '完了' : '未到達'}
-              </span>
-              <span>② ZOOM自習中</span>
-            </div>
-
-            {/* Step 3 */}
-            <div
-              className={`px-3.5 py-2.5 rounded-lg border flex items-center gap-2 transition ${
-                phase === 'REFLECT'
-                  ? 'bg-amber-600/30 border-amber-400 text-white shadow-sm'
-                  : 'bg-slate-900/60 border-slate-800 text-slate-500'
-              }`}
-            >
-              <span className="px-2 py-0.5 rounded bg-slate-900/80 text-[11px]">
-                {phase === 'REFLECT' ? '現在地' : '最終段階'}
-              </span>
-              <span>③ 退室時の振り返り（記録完了）</span>
-            </div>
-          </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs font-bold">
+          {steps.map((s) => {
+            const isCurrent = phase === s.key;
+            return (
+              <div
+                key={s.key}
+                className={`px-4 py-3 rounded-xl border flex items-center justify-center gap-2 transition ${
+                  isCurrent
+                    ? 'bg-blue-600/30 border-blue-400 text-white shadow'
+                    : 'bg-slate-950/60 border-slate-800 text-slate-500'
+                }`}
+              >
+                {isCurrent && (
+                  <span className="px-2 py-0.5 rounded bg-blue-500 text-white text-[10px]">
+                    現在地
+                  </span>
+                )}
+                <span>{s.label}</span>
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -539,7 +511,7 @@ export default function StudyRoomSession({
       {!isChatRoom && hasEntered && phase === 'REFLECT' && (
         <div className="bg-slate-800 p-4 rounded-xl border-2 border-amber-500/50 space-y-3">
           <div className="text-xs font-bold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-3 py-2 rounded-lg">
-            📝 【最終ステップ】以下の振り返りを入力して「退室して学習時間を自動記録」を押した時点で、今回の学習時間が正式に記録されます。
+            📝 【最終ステップ】以下の振り返りを入力して「振り返りを完了して退室・記録する」を押した時点で、今回の学習時間が正式に記録されます。
           </div>
           <div className="flex flex-wrap items-center gap-4 text-sm">
             <span>宣言した目標は達成できましたか？</span>
