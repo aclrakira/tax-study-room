@@ -19,6 +19,13 @@ interface SnsPostItem {
   createdAt: string;
 }
 
+interface LeaderboardRow {
+  userId: string;
+  name: string;
+  title: string;
+  hours: number;
+}
+
 interface Props {
   userId: string;
   userName: string;
@@ -57,7 +64,9 @@ export default function DashboardAndSns({
 }: Props) {
   const [manualMinutes, setManualMinutes] = useState(60);
   const [leaderboardSubject, setLeaderboardSubject] = useState(userSubject);
-  const [leaderboard, setLeaderboard] = useState<Array<{ name: string; title: string; hours: number }>>([]);
+  const [leaderboardPeriod, setLeaderboardPeriod] = useState<'WEEKLY' | 'FISCAL_YEAR'>('WEEKLY');
+  const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
+  const [loadingLeaderboard, setLoadingLeaderboard] = useState(false);
 
   const [postMode, setPostMode] = useState<'X_SHORT' | 'BLOG'>('X_SHORT');
   const [blogTitle, setBlogTitle] = useState('');
@@ -66,7 +75,7 @@ export default function DashboardAndSns({
   const [posts, setPosts] = useState<SnsPostItem[]>([]);
   const [processingPostId, setProcessingPostId] = useState<string | null>(null);
 
-  const loadSnsAndLeaderboard = async () => {
+  const loadPosts = async () => {
     try {
       const { data: postList } = await supabase
         .from('sns_posts')
@@ -91,29 +100,101 @@ export default function DashboardAndSns({
           createdAt: p.created_at ? new Date(p.created_at).toLocaleString('ja-JP') : '最近',
         }));
       setPosts(mappedPosts);
-
-      const { data: users } = await supabase
-        .from('user_profiles')
-        .select('user_id, display_name, title_badge, fiscal_year_minutes')
-        .eq('study_subject', leaderboardSubject)
-        .order('fiscal_year_minutes', { ascending: false })
-        .limit(20);
-
-      const ranked = (users || [])
-        .filter((u: any) => !blockedUserIds.includes(u.user_id))
-        .map((u: any) => ({
-          name: u.user_id === userId ? `${u.display_name}（あなた）` : u.display_name,
-          title: u.title_badge || '駆け出し受験生',
-          hours: Math.round(((u.fiscal_year_minutes || 0) / 60) * 10) / 10,
-        }))
-        .slice(0, 10);
-      setLeaderboard(ranked);
     } catch {}
   };
 
+  const loadLeaderboard = async () => {
+    setLoadingLeaderboard(true);
+    try {
+      if (leaderboardPeriod === 'FISCAL_YEAR') {
+        const { data: users } = await supabase
+          .from('user_profiles')
+          .select('user_id, display_name, title_badge, fiscal_year_minutes')
+          .eq('study_subject', leaderboardSubject)
+          .order('fiscal_year_minutes', { ascending: false })
+          .limit(20);
+
+        const ranked: LeaderboardRow[] = (users || [])
+          .filter((u: any) => !blockedUserIds.includes(u.user_id))
+          .map((u: any) => ({
+            userId: u.user_id,
+            name: u.user_id === userId ? `${u.display_name}（あなた）` : u.display_name,
+            title: u.title_badge || '駆け出し受験生',
+            hours: Math.round(((u.fiscal_year_minutes || 0) / 60) * 10) / 10,
+          }))
+          .slice(0, 10);
+
+        setLeaderboard(ranked);
+      } else {
+        // 直近7日間（今日を含む過去7日分）の開始日を取得
+        const startDate = new Date();
+        startDate.setDate(startDate.getDate() - 6);
+        const sinceDateStr = startDate.toISOString().slice(0, 10);
+
+        const { data: logs } = await supabase
+          .from('study_logs')
+          .select('user_id, minutes, recorded_date')
+          .eq('subject', leaderboardSubject)
+          .gte('recorded_date', sinceDateStr);
+
+        const minutesByUser: Record<string, number> = {};
+        (logs || []).forEach((row: any) => {
+          if (!row.user_id || blockedUserIds.includes(row.user_id)) return;
+          minutesByUser[row.user_id] = (minutesByUser[row.user_id] || 0) + (Number(row.minutes) || 0);
+        });
+
+        const activeUserIds = Object.keys(minutesByUser).filter((id) => minutesByUser[id] > 0);
+
+        if (activeUserIds.length === 0) {
+          setLeaderboard([]);
+          return;
+        }
+
+        const { data: profiles } = await supabase
+          .from('user_profiles')
+          .select('user_id, display_name, title_badge')
+          .in('user_id', activeUserIds);
+
+        const profileMap: Record<string, { displayName: string; titleBadge: string }> = {};
+        (profiles || []).forEach((p: any) => {
+          profileMap[p.user_id] = {
+            displayName: p.display_name || '受験生',
+            titleBadge: p.title_badge || '駆け出し受験生',
+          };
+        });
+
+        const ranked: LeaderboardRow[] = activeUserIds
+          .sort((a, b) => minutesByUser[b] - minutesByUser[a])
+          .slice(0, 10)
+          .map((uid) => {
+            const prof = profileMap[uid] || {
+              displayName: uid === userId ? userName : '受験生',
+              titleBadge: uid === userId ? userTitle : '駆け出し受験生',
+            };
+            return {
+              userId: uid,
+              name: uid === userId ? `${prof.displayName}（あなた）` : prof.displayName,
+              title: prof.titleBadge,
+              hours: Math.round((minutesByUser[uid] / 60) * 10) / 10,
+            };
+          });
+
+        setLeaderboard(ranked);
+      }
+    } catch {
+      setLeaderboard([]);
+    } finally {
+      setLoadingLeaderboard(false);
+    }
+  };
+
   useEffect(() => {
-    loadSnsAndLeaderboard();
-  }, [leaderboardSubject, currentTotalMinutes]);
+    loadPosts();
+  }, []);
+
+  useEffect(() => {
+    loadLeaderboard();
+  }, [leaderboardSubject, leaderboardPeriod, currentTotalMinutes]);
 
   const targetHours = PASSER_BENCHMARK_HOURS[userSubject] || 450;
   const myHours = Math.round((currentTotalMinutes / 60) * 10) / 10;
@@ -211,7 +292,6 @@ export default function DashboardAndSns({
 
     setProcessingPostId(post.id);
     try {
-      // 最新の通報状況を取得して重複・同時通報を正確にカウント
       const { data: latest, error: fetchErr } = await supabase
         .from('sns_posts')
         .select('report_count, reported_by')
@@ -220,7 +300,6 @@ export default function DashboardAndSns({
 
       if (fetchErr) throw fetchErr;
 
-      // すでに5件到達などで削除済みの場合は画面からも消す
       if (!latest) {
         setPosts((prev) => prev.filter((p) => p.id !== post.id));
         alert('この投稿はすでに自動削除されました。');
@@ -363,8 +442,8 @@ export default function DashboardAndSns({
           </form>
         </div>
 
-        {/* リーダーボード枠 */}
-        <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 space-y-3">
+        {/* リーダーボード枠（1週間単位 / 本年度の累計 トグル切り替え） */}
+        <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-bold text-base">🏆 リーダーボード</h3>
             <div className="flex items-center gap-2">
@@ -381,19 +460,54 @@ export default function DashboardAndSns({
               </select>
               <HelpButton
                 title="科目別リーダーボード"
-                description="同じ受験科目を選択している会員の今年度累計学習時間ランキング（上位10名）です。他の受験生の頑張りを励みにペース維持に活用できます。"
+                description={
+                  'トグルで2種類のランキングを切り替えられます。\n【1週間（直近7日間）】過去7日間の学習時間ランキングです。最近始めた方も上位を狙えます。\n【本年度の累計】今年度の累計学習時間ランキング（上位10名）です。'
+                }
               />
             </div>
           </div>
+
+          {/* 期間切り替えトグル */}
+          <div className="grid grid-cols-2 p-1 bg-slate-950 border border-slate-800 rounded-xl text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setLeaderboardPeriod('WEEKLY')}
+              className={`py-2 rounded-lg transition ${
+                leaderboardPeriod === 'WEEKLY'
+                  ? 'bg-blue-600 text-white shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              📅 1週間（直近7日間）
+            </button>
+            <button
+              type="button"
+              onClick={() => setLeaderboardPeriod('FISCAL_YEAR')}
+              className={`py-2 rounded-lg transition ${
+                leaderboardPeriod === 'FISCAL_YEAR'
+                  ? 'bg-blue-600 text-white shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              📈 本年度の累計
+            </button>
+          </div>
+
           <div className="space-y-2">
-            {leaderboard.length === 0 ? (
-              <div className="text-xs text-slate-400 py-3 text-center">
-                この科目の記録データはまだありません
+            {loadingLeaderboard ? (
+              <div className="text-xs text-slate-400 py-4 text-center">
+                ランキングを読み込み中...
+              </div>
+            ) : leaderboard.length === 0 ? (
+              <div className="text-xs text-slate-400 py-4 text-center">
+                {leaderboardPeriod === 'WEEKLY'
+                  ? 'この科目の直近7日間の記録データはまだありません'
+                  : 'この科目の本年度の累計データはまだありません'}
               </div>
             ) : (
               leaderboard.map((row, idx) => (
                 <div
-                  key={`${row.name}-${idx}`}
+                  key={`${row.userId}-${idx}`}
                   className="flex items-center justify-between bg-slate-800/80 px-3 py-2.5 rounded-xl text-sm"
                 >
                   <div className="flex items-center gap-2.5">
