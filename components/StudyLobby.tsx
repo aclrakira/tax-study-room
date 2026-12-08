@@ -16,6 +16,9 @@ export interface ActiveRoom {
   currentMembers: number;
   maxCapacity: number;
   zoomUrl?: string | null;
+  slotKey?: string;
+  sessionStartMs?: number;
+  sessionEndMs?: number;
 }
 
 interface Props {
@@ -26,20 +29,69 @@ interface Props {
   onJoinRoom: (room: ActiveRoom) => void;
 }
 
-const TAX_SUBJECTS = [
-  '簿記論',
-  '財務諸表論',
-  '簿財同時学習',
-  '法人税法',
-  '所得税法',
-  '相続税法',
-  '消費税法',
-  '固定資産税',
-  '国税徴収法',
-  '住民税',
-  '事業税',
-  '酒税法',
-];
+interface EntrantPreview {
+  userId: string;
+  displayName: string;
+  subject: string;
+  roomId: string;
+}
+
+const CORE_HOURS = [20, 21, 22];
+
+function pad2(n: number) {
+  return String(n).padStart(2, '0');
+}
+
+function formatSlotKey(date: Date) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}T${pad2(
+    date.getHours()
+  )}:00`;
+}
+
+function formatRemain(ms: number) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}分${pad2(s)}秒`;
+}
+
+function getScheduleInfo(now: Date) {
+  const minute = now.getMinutes();
+  const currHourStart = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    now.getHours(),
+    0,
+    0,
+    0
+  );
+  const nextHourStart = new Date(currHourStart.getTime() + 60 * 60 * 1000);
+
+  // 毎時00分〜04分59秒までは開催中の回へ遅刻入室可能
+  const isLateWindow = minute < 5;
+  const targetStart = isLateWindow ? currHourStart : nextHourStart;
+  const targetEnd = new Date(targetStart.getTime() + 50 * 60 * 1000);
+  const lateDeadline = new Date(targetStart.getTime() + 5 * 60 * 1000);
+
+  // 毎時50分〜59分59秒は10分間の休憩・雑談開放タイム
+  const isBreakChatOpen = minute >= 50;
+  const breakStart = new Date(currHourStart.getTime() + 50 * 60 * 1000);
+  const breakEnd = nextHourStart;
+
+  return {
+    targetStart,
+    targetEnd,
+    lateDeadline,
+    slotKey: formatSlotKey(targetStart),
+    slotTag: `SLOT:${formatSlotKey(targetStart)}`,
+    isLateWindow,
+    isPreFiveMin: !isLateWindow && minute >= 55,
+    isBreakChatOpen,
+    breakStart,
+    breakEnd,
+  };
+}
 
 export default function StudyLobby({
   userId,
@@ -48,285 +100,525 @@ export default function StudyLobby({
   blockedUserIds,
   onJoinRoom,
 }: Props) {
-  const [createTab, setCreateTab] = useState<RoomMode>('ORIGINAL');
-  const [recruitSubject, setRecruitSubject] = useState(userSubject || '簿記論');
-  const [chatTheme, setChatTheme] = useState('');
-  const [rooms, setRooms] = useState<ActiveRoom[]>([]);
+  const [now, setNow] = useState<Date>(() => new Date());
+  const [entrants, setEntrants] = useState<EntrantPreview[]>([]);
   const [loading, setLoading] = useState(true);
+  const [joining, setJoining] = useState(false);
 
-  const defaultZoomUrl = process.env.NEXT_PUBLIC_ZOOM_DEFAULT_URL || '';
+  // 1秒ごとに現在時刻を更新してカウントダウン・枠切り替えを自動反映
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
-  const fetchOpenRooms = async () => {
+  const schedule = getScheduleInfo(now);
+
+  const fetchSlotEntrants = async (slotTag: string) => {
     try {
-      const { data } = await supabase
+      const { data: slotRooms } = await supabase
         .from('study_rooms')
-        .select('*')
-        .eq('status', 'WAITING')
-        .order('created_at', { ascending: false });
+        .select('id, subject, status')
+        .eq('room_type', 'RANDOM')
+        .eq('chat_theme', slotTag)
+        .neq('status', 'FINISHED');
 
-      const mapped: ActiveRoom[] = (data || [])
-        .filter((r: any) => (r.current_count || 1) < (r.max_capacity || 3))
-        .map((r: any) => ({
-          id: r.id,
-          mode: (r.room_type || 'RANDOM') as RoomMode,
-          subject: r.subject || '簿記論',
-          chatTheme: r.chat_theme,
-          hostName: r.host_name || '受験生',
-          hostUserId: r.host_user_id,
-          currentMembers: r.current_count || 1,
-          maxCapacity: r.max_capacity || 3,
-          zoomUrl: r.zoom_url || defaultZoomUrl,
-        }));
-      setRooms(mapped);
+      const rooms = slotRooms || [];
+      if (rooms.length === 0) {
+        setEntrants([]);
+        return;
+      }
+
+      const roomIds = rooms.map((r: any) => r.id);
+      const { data: parts } = await supabase
+        .from('room_participants')
+        .select('user_id, display_name, study_subject, room_id')
+        .in('room_id', roomIds)
+        .eq('is_active', true);
+
+      const uniqueMap = new Map<string, EntrantPreview>();
+      (parts || []).forEach((p: any) => {
+        if (!p.user_id || blockedUserIds.includes(p.user_id)) return;
+        uniqueMap.set(p.user_id, {
+          userId: p.user_id,
+          displayName: p.display_name || '受験生',
+          subject: p.study_subject || '簿記論',
+          roomId: p.room_id,
+        });
+      });
+
+      setEntrants(Array.from(uniqueMap.values()));
     } catch {
-      setRooms([]);
+      setEntrants([]);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchOpenRooms();
-  }, []);
+    fetchSlotEntrants(schedule.slotTag);
+    const poll = setInterval(() => {
+      fetchSlotEntrants(schedule.slotTag);
+    }, 5000);
+    return () => clearInterval(poll);
+  }, [schedule.slotTag, blockedUserIds.length]);
 
-  const visibleRooms = rooms.filter((r) => !blockedUserIds.includes(r.hostUserId));
+  // 端数が出ても1人ぼっちにしない2〜3人自動振り分け（同科目優先 ＋ 3+1→2+2再編成）
+  const handleEnterScheduledSession = async () => {
+    if (joining) return;
+    setJoining(true);
 
-  const createAndEnterRoom = async (mode: RoomMode, subject: string, theme?: string) => {
+    const currentSchedule = getScheduleInfo(new Date());
+    const slotTag = currentSchedule.slotTag;
+    const sessionStartMs = currentSchedule.targetStart.getTime();
+    const sessionEndMs = currentSchedule.targetEnd.getTime();
+
     try {
-      const { data: created, error } = await supabase
+      // 1. 該当時間枠のルーム一覧を取得
+      const { data: existingRooms } = await supabase
         .from('study_rooms')
-        .insert({
-          room_type: mode,
-          subject,
-          chat_theme: theme || null,
-          host_user_id: userId,
-          host_name: userName,
-          status: 'WAITING',
-          max_capacity: 3,
-          current_count: 1,
-          zoom_url: defaultZoomUrl,
-        })
-        .select()
-        .single();
+        .select('*')
+        .eq('room_type', 'RANDOM')
+        .eq('chat_theme', slotTag)
+        .neq('status', 'FINISHED')
+        .order('created_at', { ascending: true });
 
-      if (error) throw error;
+      const rooms = existingRooms || [];
+      const roomIds = rooms.map((r: any) => r.id);
+
+      let activeParts: any[] = [];
+      if (roomIds.length > 0) {
+        const { data: parts } = await supabase
+          .from('room_participants')
+          .select('*')
+          .in('room_id', roomIds)
+          .eq('is_active', true);
+        activeParts = parts || [];
+      }
+
+      // すでにこの時間枠にエントリー済みの場合はその部屋へ復帰
+      const alreadyMine = activeParts.find((p: any) => p.user_id === userId);
+      if (alreadyMine) {
+        const myRoom = rooms.find((r: any) => r.id === alreadyMine.room_id);
+        const memberCount = activeParts.filter((p: any) => p.room_id === alreadyMine.room_id).length;
+        onJoinRoom({
+          id: alreadyMine.room_id,
+          mode: 'RANDOM',
+          subject: myRoom?.subject || userSubject,
+          chatTheme: slotTag,
+          hostName: myRoom?.host_name || userName,
+          hostUserId: myRoom?.host_user_id || userId,
+          currentMembers: Math.max(1, memberCount),
+          maxCapacity: 3,
+          slotKey: currentSchedule.slotKey,
+          sessionStartMs,
+          sessionEndMs,
+        });
+        return;
+      }
+
+      // 各部屋の最新アクティブ人数を集計
+      const roomStates = rooms.map((r: any) => {
+        const members = activeParts.filter((p: any) => p.room_id === r.id);
+        return {
+          room: r,
+          members,
+          count: members.length,
+        };
+      });
+
+      // 空き部屋（3人未満）から最適な部屋を選択（同科目優先 ＆ 複数人成立優先）
+      const openStates = roomStates.filter((s) => s.count < 3);
+      let chosen =
+        openStates.find((s) => s.room.subject === userSubject && s.count === 2) ||
+        openStates.find((s) => s.room.subject === userSubject && s.count === 1) ||
+        openStates.find((s) => s.count === 2) ||
+        openStates.find((s) => s.count === 1) ||
+        openStates[0] ||
+        null;
+
+      let assignedRoomId = '';
+      let assignedRoomSubject = userSubject;
+      let assignedHostName = userName;
+      let assignedHostId = userId;
+      let assignedCount = 1;
+
+      if (chosen) {
+        assignedRoomId = chosen.room.id;
+        assignedRoomSubject = chosen.room.subject || userSubject;
+        assignedHostName = chosen.room.host_name || userName;
+        assignedHostId = chosen.room.host_user_id || userId;
+        assignedCount = chosen.count + 1;
+
+        await supabase.from('room_participants').insert({
+          room_id: assignedRoomId,
+          user_id: userId,
+          display_name: userName,
+          study_subject: userSubject,
+          goal_declaration: '',
+          is_muted: true,
+          is_active: true,
+        });
+
+        await supabase
+          .from('study_rooms')
+          .update({
+            current_count: assignedCount,
+            status: assignedCount >= 3 ? 'ACTIVE' : 'WAITING',
+          })
+          .eq('id', assignedRoomId);
+      } else {
+        // 新しい3人部屋を作成
+        const { data: createdRoom, error: createErr } = await supabase
+          .from('study_rooms')
+          .insert({
+            room_type: 'RANDOM',
+            subject: userSubject,
+            chat_theme: slotTag,
+            host_user_id: userId,
+            host_name: userName,
+            status: 'WAITING',
+            max_capacity: 3,
+            current_count: 1,
+          })
+          .select()
+          .single();
+
+        if (createErr) throw createErr;
+
+        assignedRoomId = createdRoom.id;
+        await supabase.from('room_participants').insert({
+          room_id: assignedRoomId,
+          user_id: userId,
+          display_name: userName,
+          study_subject: userSubject,
+          goal_declaration: '',
+          is_muted: true,
+          is_active: true,
+        });
+
+        // 4人・7人などの端数が出た場合（3人部屋＋1人部屋 → 2人部屋＋2人部屋へ自動再編成）
+        const fullRoomState = roomStates.find((s) => s.count === 3);
+        if (fullRoomState) {
+          const movableMember =
+            fullRoomState.members.find(
+              (m: any) => m.user_id !== fullRoomState.room.host_user_id && m.study_subject === userSubject
+            ) ||
+            fullRoomState.members.find((m: any) => m.user_id !== fullRoomState.room.host_user_id);
+
+          if (movableMember) {
+            await supabase
+              .from('room_participants')
+              .update({ room_id: assignedRoomId })
+              .eq('id', movableMember.id);
+
+            await supabase
+              .from('study_rooms')
+              .update({ current_count: 2, status: 'WAITING' })
+              .eq('id', fullRoomState.room.id);
+
+            await supabase
+              .from('study_rooms')
+              .update({ current_count: 2, status: 'WAITING' })
+              .eq('id', assignedRoomId);
+
+            assignedCount = 2;
+          }
+        }
+      }
 
       onJoinRoom({
-        id: created.id,
-        mode,
-        subject,
-        chatTheme: theme,
-        hostName: userName,
-        hostUserId: userId,
-        currentMembers: 1,
+        id: assignedRoomId,
+        mode: 'RANDOM',
+        subject: assignedRoomSubject,
+        chatTheme: slotTag,
+        hostName: assignedHostName,
+        hostUserId: assignedHostId,
+        currentMembers: assignedCount,
         maxCapacity: 3,
-        zoomUrl: defaultZoomUrl,
+        slotKey: currentSchedule.slotKey,
+        sessionStartMs,
+        sessionEndMs,
       });
     } catch (err: any) {
-      alert('ルーム作成に失敗しました：' + err.message);
+      alert('エントリーに失敗しました：' + err.message);
+    } finally {
+      setJoining(false);
     }
   };
 
-  const enterExistingRoom = async (room: ActiveRoom) => {
+  // 休憩タイム（毎時50分〜00分）限定の雑談部屋入室
+  const handleJoinBreakChat = async () => {
+    const currentSchedule = getScheduleInfo(new Date());
+    if (!currentSchedule.isBreakChatOpen) {
+      alert('雑談部屋は毎時50分〜00分の10分間休憩タイム限定で開放されます。');
+      return;
+    }
+    if (joining) return;
+    setJoining(true);
+
+    const breakTag = `BREAK:${formatSlotKey(currentSchedule.breakStart)}`;
     try {
-      const nextCount = room.currentMembers + 1;
-      await supabase
+      const { data: openChats } = await supabase
         .from('study_rooms')
-        .update({
-          current_count: nextCount,
-          status: nextCount >= 3 ? 'ACTIVE' : 'WAITING',
-        })
-        .eq('id', room.id);
+        .select('*')
+        .eq('room_type', 'CHAT')
+        .eq('chat_theme', breakTag)
+        .eq('status', 'WAITING')
+        .order('created_at', { ascending: true });
 
-      onJoinRoom({ ...room, currentMembers: nextCount });
-    } catch {
-      onJoinRoom(room);
+      const targetChat = (openChats || []).find((r: any) => (r.current_count || 1) < 3);
+
+      if (targetChat) {
+        const nextCount = (targetChat.current_count || 1) + 1;
+        await supabase
+          .from('study_rooms')
+          .update({
+            current_count: nextCount,
+            status: nextCount >= 3 ? 'ACTIVE' : 'WAITING',
+          })
+          .eq('id', targetChat.id);
+
+        onJoinRoom({
+          id: targetChat.id,
+          mode: 'CHAT',
+          subject: '休憩雑談',
+          chatTheme: '10分間休憩トーク',
+          hostName: targetChat.host_name || '受験生',
+          hostUserId: targetChat.host_user_id,
+          currentMembers: nextCount,
+          maxCapacity: 3,
+          sessionStartMs: currentSchedule.breakStart.getTime(),
+          sessionEndMs: currentSchedule.breakEnd.getTime(),
+        });
+      } else {
+        const { data: created, error } = await supabase
+          .from('study_rooms')
+          .insert({
+            room_type: 'CHAT',
+            subject: '休憩雑談',
+            chat_theme: breakTag,
+            host_user_id: userId,
+            host_name: userName,
+            status: 'WAITING',
+            max_capacity: 3,
+            current_count: 1,
+          })
+          .select()
+          .single();
+
+        if (error) throw error;
+
+        onJoinRoom({
+          id: created.id,
+          mode: 'CHAT',
+          subject: '休憩雑談',
+          chatTheme: '10分間休憩トーク',
+          hostName: userName,
+          hostUserId: userId,
+          currentMembers: 1,
+          maxCapacity: 3,
+          sessionStartMs: currentSchedule.breakStart.getTime(),
+          sessionEndMs: currentSchedule.breakEnd.getTime(),
+        });
+      }
+    } catch (err: any) {
+      alert('雑談部屋への入室に失敗しました：' + err.message);
+    } finally {
+      setJoining(false);
     }
   };
 
-  const handleRandomMatch = async () => {
-    const sameSubjectRoom = visibleRooms.find(
-      (r) => r.mode !== 'CHAT' && r.subject === userSubject && r.currentMembers < 3
-    );
-    if (sameSubjectRoom) {
-      await enterExistingRoom(sameSubjectRoom);
-      return;
-    }
-    const anyOpenRoom = visibleRooms.find((r) => r.mode !== 'CHAT' && r.currentMembers < 3);
-    if (anyOpenRoom) {
-      await enterExistingRoom(anyOpenRoom);
-      return;
-    }
-    await createAndEnterRoom('RANDOM', userSubject);
-  };
+  const startHourStr = `${pad2(schedule.targetStart.getHours())}:00`;
+  const endHourStr = `${pad2(schedule.targetEnd.getHours())}:50`;
+  const lateLimitStr = `${pad2(schedule.lateDeadline.getHours())}:05`;
+  const isCoreTime = CORE_HOURS.includes(schedule.targetStart.getHours());
 
-  const handleCreateCustomRoom = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (createTab === 'CHAT' && !chatTheme.trim()) {
-      alert('雑談部屋の会話テーマを入力してください。');
-      return;
-    }
-    await createAndEnterRoom(
-      createTab,
-      createTab === 'CHAT' ? '全科目共通' : recruitSubject,
-      createTab === 'CHAT' ? chatTheme.trim() : undefined
-    );
-  };
+  const entrantCount = entrants.length;
+  const remainder = entrantCount % 3;
+  const neededForNextGroup = remainder === 0 ? 3 : 3 - remainder;
+  const isAlreadyEntered = entrants.some((e) => e.userId === userId);
 
   return (
-    <div className="max-w-5xl mx-auto p-4 md:p-6 space-y-8 text-white">
-      <div className="relative bg-gradient-to-r from-blue-900 to-slate-800 border border-blue-500/40 rounded-2xl p-6 flex flex-col md:flex-row items-center justify-between gap-4">
+    <div className="max-w-5xl mx-auto p-4 md:p-6 space-y-6 text-white">
+      {/* 1. メイン：定時一斉スタート自習室のエントリーカード */}
+      <div className="relative bg-gradient-to-br from-blue-950 via-slate-900 to-slate-900 border-2 border-blue-500/60 rounded-2xl p-6 space-y-5 shadow-xl">
         <div className="absolute top-4 right-4">
           <HelpButton
-            title="ランダムマッチング"
-            description="ボタンを押すだけで、同じ受験科目を勉強している仲間がいる3人部屋へ自動入室します。空き部屋がない場合はあなたが1人目として新しい部屋を自動作成します。"
-          />
-        </div>
-        <div className="pr-8">
-          <span className="text-xs font-bold px-2.5 py-1 bg-blue-600 rounded-full">
-            3人一組・自動マッチング
-          </span>
-          <h2 className="text-xl font-bold mt-2">今すぐランダムマッチングで自習を始める</h2>
-          <p className="text-sm text-slate-300 mt-1">
-            あなたの受験科目（<strong className="text-blue-300">{userSubject}</strong>）と同じ仲間がいる3人部屋を最優先でマッチングします。
-          </p>
-        </div>
-        <button
-          onClick={handleRandomMatch}
-          className="w-full md:w-auto px-6 py-3.5 bg-blue-500 hover:bg-blue-400 font-bold rounded-xl shadow-lg whitespace-nowrap transition mt-2 md:mt-0"
-        >
-          ⚡ 同科目優先で今すぐ入室
-        </button>
-      </div>
-
-      <div className="relative bg-slate-900 border border-slate-700 rounded-2xl p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="text-lg font-bold">新しい3人部屋を作成する</h3>
-          <HelpButton
-            title="新しい3人部屋の作成"
+            title="定時一斉スタート方式（50分自習＋10分振り返り）"
             description={
-              '【オリジナルルーム】科目を指定して最大3人の自習仲間を募集します。入室前に「今回の目標宣言」が必要です。\n【雑談部屋】勉強の合間の息抜きや情報交換用の部屋です。目標宣言や振り返りなしで気軽に入退室できます。'
+              '利用者の分散を防ぐため、毎時00分に一斉スタート・50分に一斉終了します。\n・同科目優先で2〜3人部屋に自動振り分け（4人なら2人×2に自動分割され、1人ぼっちになりません）\n・遅刻入室は開始5分（05分）まで。50分完了前に途中退室すると学習時間は記録されません。'
             }
           />
         </div>
-        <div className="flex gap-2 border-b border-slate-700 pb-3">
-          <button
-            type="button"
-            onClick={() => setCreateTab('ORIGINAL')}
-            className={`px-4 py-2 rounded-lg text-sm font-bold ${
-              createTab === 'ORIGINAL' ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-400'
-            }`}
-          >
-            📚 オリジナルルーム（科目で募集）
-          </button>
-          <button
-            type="button"
-            onClick={() => setCreateTab('CHAT')}
-            className={`px-4 py-2 rounded-lg text-sm font-bold ${
-              createTab === 'CHAT' ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-400'
-            }`}
-          >
-            ☕ 雑談部屋（テーマを設定して会話）
-          </button>
+
+        <div className="flex flex-wrap items-center gap-2 pr-8">
+          <span className="text-xs font-extrabold px-3 py-1 rounded-full bg-blue-600 text-white">
+            ⏰ 毎時00分一斉スタート制（50分自習＋10分振り返り）
+          </span>
+          {isCoreTime && (
+            <span className="text-xs font-extrabold px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300">
+              🔥 集中コアタイム枠（20:00 / 21:00 / 22:00）
+            </span>
+          )}
+          {schedule.isLateWindow ? (
+            <span className="text-xs font-bold px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-300">
+              ⚡ 開催中・遅刻入室受付中（{lateLimitStr}まで）
+            </span>
+          ) : schedule.isPreFiveMin ? (
+            <span className="text-xs font-bold px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200">
+              ✍️ 開始5分前・事前目標宣言受付中
+            </span>
+          ) : (
+            <span className="text-xs font-bold px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-300">
+              📅 次回開催枠のエントリー受付中
+            </span>
+          )}
         </div>
 
-        <form onSubmit={handleCreateCustomRoom} className="flex flex-col md:flex-row gap-3">
-          {createTab === 'ORIGINAL' ? (
-            <select
-              value={recruitSubject}
-              onChange={(e) => setRecruitSubject(e.target.value)}
-              className="flex-1 px-4 py-2.5 bg-slate-800 border border-slate-600 rounded-xl text-sm"
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+          <div className="lg:col-span-7 space-y-2.5">
+            <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight">
+              {startHourStr} 〜 {endHourStr} の自習回
+            </h2>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              あなたの科目（<strong className="text-blue-300">{userSubject}</strong>）を優先して、
+              <strong className="text-white">2〜3人1組</strong>へ自動振り分けします（端数が出ても1人部屋にならないよう自動調整）。
+            </p>
+
+            {/* リアルタイムエントリー人数表示 */}
+            <div className="bg-slate-950/80 border border-blue-500/30 rounded-xl p-3.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-sm font-bold text-emerald-300">
+                  🔥 現在 <span className="text-xl font-extrabold text-white">{entrantCount}</span> 人がエントリー中
+                </div>
+                <div className="text-xs text-slate-300">
+                  {entrantCount === 0
+                    ? 'あなたが最初のエントリー者になります！'
+                    : entrantCount === 1
+                    ? 'あと 1 人で2人ペア成立・あと 2 人で3人部屋が成立！'
+                    : `複数人マッチング成立中！（あと ${neededForNextGroup} 人で次の3人部屋が成立）`}
+                </div>
+              </div>
+
+              {!loading && entrants.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {entrants.map((e) => (
+                    <span
+                      key={e.userId}
+                      className="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-200"
+                    >
+                      {e.displayName}（{e.subject}）
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="lg:col-span-5 bg-slate-950/70 border border-slate-800 rounded-2xl p-5 space-y-3.5 text-center">
+            <div className="text-xs text-slate-400 font-bold">
+              {schedule.isLateWindow
+                ? `遅刻入室締切（${lateLimitStr}）まで残り`
+                : `${startHourStr} の一斉スタートまで残り`}
+            </div>
+            <div className="text-3xl font-mono font-extrabold text-amber-300">
+              {schedule.isLateWindow
+                ? formatRemain(schedule.lateDeadline.getTime() - now.getTime())
+                : formatRemain(schedule.targetStart.getTime() - now.getTime())}
+            </div>
+
+            <button
+              type="button"
+              disabled={joining}
+              onClick={handleEnterScheduledSession}
+              className="w-full py-3.5 px-5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-extrabold rounded-xl text-sm shadow-lg transition"
             >
-              {TAX_SUBJECTS.map((subj) => (
-                <option key={subj} value={subj}>
-                  募集科目：{subj}（定員3名）
-                </option>
-              ))}
-            </select>
-          ) : (
-            <input
-              type="text"
-              value={chatTheme}
-              onChange={(e) => setChatTheme(e.target.value)}
-              placeholder="会話テーマを入力（例：理論暗記の回転方法・息抜き雑談）"
-              className="flex-1 px-4 py-2.5 bg-slate-800 border border-slate-600 rounded-xl text-sm"
-            />
-          )}
-          <button
-            type="submit"
-            className="px-6 py-2.5 bg-amber-600 hover:bg-amber-500 font-bold rounded-xl text-sm whitespace-nowrap"
-          >
-            この条件で3人部屋を作成して入室
-          </button>
-        </form>
+              {joining
+                ? 'グループ振り分け中...'
+                : isAlreadyEntered
+                ? `🚪 ${startHourStr}〜${endHourStr}の待機・自習室へ戻る`
+                : `⚡ ${startHourStr}〜${endHourStr}の回にエントリーする`}
+            </button>
+
+            <div className="text-[11px] text-slate-400 leading-relaxed">
+              ※開始前に入室して目標宣言を入力できます。{endHourStr}の終了時刻前に途中退室すると学習時間は記録されません。
+            </div>
+          </div>
+        </div>
       </div>
 
-      <div className="relative bg-slate-900/40 border border-slate-800 rounded-2xl p-5 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-lg font-bold">現在入室できる3人一組ルーム（{visibleRooms.length}件）</h3>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={fetchOpenRooms}
-              className="text-xs px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-300"
-            >
-              🔄 最新の空き状況に更新
-            </button>
-            <HelpButton
-              title="募集中ルーム一覧"
-              description="現在他の受験生が待機している部屋の一覧です。空き席がある部屋を選んで「この部屋に入室する」を押すと合流できます。"
-            />
+      {/* 2. 1日の時間割・集中コアタイム案内 ＆ 休憩タイム限定雑談部屋 */}
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
+        {/* 時間割ルール枠 */}
+        <div className="md:col-span-7 relative bg-slate-900 border border-slate-700 rounded-2xl p-5 space-y-3">
+          <div className="flex items-center justify-between pr-8">
+            <h3 className="font-bold text-base">🗓️ 時間割と集中コアタイム</h3>
+            <div className="absolute top-4 right-4">
+              <HelpButton
+                title="時間割とコアタイム"
+                description="人が集まりやすい「20:00 / 21:00 / 22:00」を集中コアタイムとして推奨しています。どの時間帯も毎時00分スタート・50分終了の共通サイクルで進行します。"
+              />
+            </div>
           </div>
+
+          <div className="grid grid-cols-3 gap-2 text-center text-xs">
+            {CORE_HOURS.map((h) => {
+              const active = schedule.targetStart.getHours() === h;
+              return (
+                <div
+                  key={h}
+                  className={`p-2.5 rounded-xl border font-bold ${
+                    active
+                      ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                      : 'bg-slate-800/70 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  <div>🔥 {pad2(h)}:00〜{pad2(h)}:50</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">夜間の集中コアタイム</div>
+                </div>
+              );
+            })}
+          </div>
+
+          <ul className="text-xs text-slate-300 space-y-1.5 pt-1">
+            <li>・<strong>毎時 55分〜00分：</strong> 開始前待機＆今回の目標宣言（50分で終わる具体的な量を宣言）</li>
+            <li>・<strong>毎時 00分〜50分：</strong> 50分間の集中自習（遅刻入室は<strong>05分</strong>まで受付）</li>
+            <li>・<strong>毎時 50分〜00分：</strong> 一斉に振り返り入力（完了で50分記録）＆10分間休憩</li>
+          </ul>
         </div>
 
-        {loading ? (
-          <div className="text-sm text-slate-400 py-6 text-center">募集中のルームを読み込み中...</div>
-        ) : visibleRooms.length === 0 ? (
-          <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-6 text-center text-sm text-slate-400">
-            現在待機中の空き部屋はありません。上の「⚡ 同科目優先で今すぐ入室」または「新しい3人部屋を作成する」から最初の1人目として入室できます！
+        {/* 休憩タイム限定・雑談部屋枠 */}
+        <div className="md:col-span-5 relative bg-slate-900 border border-slate-700 rounded-2xl p-5 flex flex-col justify-between space-y-4">
+          <div className="space-y-2 pr-8">
+            <div className="flex items-center gap-2">
+              <h3 className="font-bold text-base">☕ 休憩タイム限定・雑談部屋</h3>
+            </div>
+            <div className="absolute top-4 right-4">
+              <HelpButton
+                title="休憩タイム限定・雑談部屋"
+                description="自習時間中の利用者分散を防ぐため、雑談部屋は毎時50分〜00分の10分間休憩タイム限定で開放されます。目標宣言や振り返りなしで息抜き・情報交換ができます。"
+              />
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              自習時間中の分散を防ぐため、雑談部屋は<strong>毎時50分〜00分の10分間休憩タイム限定</strong>で開放されます。
+            </p>
           </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {visibleRooms.map((room) => (
-              <div
-                key={room.id}
-                className="bg-slate-900 border border-slate-700 rounded-xl p-4 flex flex-col justify-between space-y-4"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span
-                      className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                        room.mode === 'CHAT'
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : room.mode === 'ORIGINAL'
-                          ? 'bg-amber-500/20 text-amber-300'
-                          : 'bg-blue-500/20 text-blue-300'
-                      }`}
-                    >
-                      {room.mode === 'RANDOM' && 'ランダム（同科目優先）'}
-                      {room.mode === 'ORIGINAL' && 'オリジナル（科目募集）'}
-                      {room.mode === 'CHAT' && '雑談部屋'}
-                    </span>
-                    <span className="text-xs font-mono font-bold text-emerald-400">
-                      あと {room.maxCapacity - room.currentMembers} 席（{room.currentMembers}/3人）
-                    </span>
-                  </div>
 
-                  <div className="font-bold text-base">
-                    {room.mode === 'CHAT' ? `テーマ：${room.chatTheme}` : `科目：${room.subject}`}
-                  </div>
-                  <div className="text-xs text-slate-400">部屋主：{room.hostName}</div>
-                </div>
-
-                <button
-                  onClick={() => enterExistingRoom(room)}
-                  className="w-full py-2 bg-slate-800 hover:bg-blue-600 border border-slate-600 hover:border-blue-500 rounded-lg text-sm font-bold transition"
-                >
-                  この部屋に入室する
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+          {schedule.isBreakChatOpen ? (
+            <button
+              type="button"
+              disabled={joining}
+              onClick={handleJoinBreakChat}
+              className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-500 font-bold rounded-xl text-sm shadow transition"
+            >
+              ☕ 休憩雑談部屋に入る（〜{pad2(schedule.breakEnd.getHours())}:00まで）
+            </button>
+          ) : (
+            <div className="w-full py-3 px-4 bg-slate-800 border border-slate-700 rounded-xl text-center text-xs text-slate-400 font-bold">
+              🔒 次の休憩タイム（{pad2(now.getHours())}:50〜）に開放されます
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
