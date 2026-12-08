@@ -167,11 +167,18 @@ export default function HomePage() {
     } catch {}
   };
 
-  const handleCompleteAndRecord = async (studiedMinutes: number) => {
-    await saveMinutesToDb(studiedMinutes, 'ROOM_AUTO');
-    alert(`お疲れさまでした！今回の自習時間（${studiedMinutes}分）を自動記録しました。`);
+  const handleCompleteAndRecord = async (studiedMinutes: number, isChatRoom = false) => {
+    if (!isChatRoom) {
+      await saveMinutesToDb(studiedMinutes, 'ROOM_AUTO');
+      alert(`お疲れさまでした！今回の自習時間（${studiedMinutes}分）を自動記録しました。`);
+    }
     setCurrentRoom(null);
-    setActiveTab('DASHBOARD');
+    setActiveTab(isChatRoom ? 'LOBBY' : 'DASHBOARD');
+  };
+
+  const handleCancelEntry = () => {
+    setCurrentRoom(null);
+    setActiveTab('LOBBY');
   };
 
   const handleAddManualMinutes = async (_subject: string, minutes: number) => {
@@ -191,10 +198,12 @@ export default function HomePage() {
     }
     alert(
       isReport
-        ? '運営へ通報し、このユーザーをブロックしました（今後ルームでマッチせず、SNSでも非表示になります）。'
-        : 'このユーザーをブロックしました（今後ルームでマッチせず、SNSでも非表示になります）。'
+        ? '運営へ通報し、このユーザーをブロックしました（今後ルームでマッチせず、掲示板でも非表示になります）。'
+        : 'このユーザーをブロックしました（今後ルームでマッチせず、掲示板でも非表示になります）。'
     );
   };
+
+  const isMemberUnlocked = userProfile.planStatus === 'TRIAL' || userProfile.planStatus === 'ACTIVE';
 
   if (!authChecked) {
     return (
@@ -226,7 +235,7 @@ export default function HomePage() {
                 activeTab === 'LOBBY' ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300 hover:text-white'
               }`}
             >
-              🚪 自習室ロビー
+              🚪 自習室ロビー {!isMemberUnlocked && '🔒'}
             </button>
             {currentRoom && (
               <button
@@ -244,7 +253,7 @@ export default function HomePage() {
                 activeTab === 'DASHBOARD' ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300 hover:text-white'
               }`}
             >
-              📊 学習時間比較 ＆ SNS
+              📊 学習時間比較 ＆ 掲示板 {!isMemberUnlocked && '🔒'}
             </button>
             <button
               onClick={handleLogout}
@@ -290,7 +299,8 @@ export default function HomePage() {
                 titleBadge: userProfile.titleBadge,
               }}
               blockedUserIds={blockedUserIds}
-              onCompleteAndRecord={handleCompleteAndRecord}
+              onCompleteAndRecord={(mins) => handleCompleteAndRecord(mins, currentRoom.mode === 'CHAT')}
+              onCancelEntry={handleCancelEntry}
               onBlockUser={handleBlockUser}
             />
           )}
