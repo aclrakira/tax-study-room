@@ -55,9 +55,7 @@ export default function StudyRoomSession({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [participants, setParticipants] = useState<ParticipantItem[]>([]);
   const [myParticipantId, setMyParticipantId] = useState<string | null>(null);
-  const [returnedFromZoom, setReturnedFromZoom] = useState(false);
 
-  const hasOpenedZoomRef = useRef(false);
   const isLeavingRef = useRef(false);
 
   const fetchParticipantsOnly = async () => {
@@ -234,42 +232,80 @@ export default function StudyRoomSession({
     onCompleteAndRecord(studiedMinutes);
   };
 
-  useEffect(() => {
-    const handleReturnFromZoom = () => {
-      if (document.visibilityState === 'hidden') return;
-      if (!hasOpenedZoomRef.current || !hasEntered) return;
-
-      hasOpenedZoomRef.current = false;
-
-      if (isChatRoom) {
-        handleLeaveRoom();
-      } else if (phase === 'STUDYING_MUTED') {
-        setReturnedFromZoom(true);
-        setPhase('REFLECT');
-      }
-    };
-
-    window.addEventListener('focus', handleReturnFromZoom);
-    document.addEventListener('visibilitychange', handleReturnFromZoom);
-    return () => {
-      window.removeEventListener('focus', handleReturnFromZoom);
-      document.removeEventListener('visibilitychange', handleReturnFromZoom);
-    };
-  }, [hasEntered, isChatRoom, phase, participants.length, myParticipantId, elapsedSeconds]);
-
   const visibleParticipants = participants.filter((p) => !blockedUserIds.includes(p.userId));
   const slots = [0, 1, 2].map((idx) => visibleParticipants[idx] || null);
 
   return (
     <div className="max-w-5xl mx-auto p-6 bg-slate-900 text-white rounded-2xl border border-slate-700 space-y-6">
+      {/* 自習室の現在ステップ表示（画面最上部） */}
+      {!isChatRoom && (
+        <div className="bg-slate-950/90 border border-slate-700 rounded-xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-slate-300">
+              📍 現在の進行ステップ（③まで完了して初めて学習時間が記録されます）
+            </span>
+            <span className="text-[11px] text-amber-300 font-semibold">
+              ※Zoomを閉じた時点・途中退室だけでは学習時間は記録されません
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs font-bold">
+            {/* Step 1 */}
+            <div
+              className={`px-3.5 py-2.5 rounded-lg border flex items-center gap-2 transition ${
+                phase === 'DECLARE'
+                  ? 'bg-blue-600/30 border-blue-400 text-white shadow-sm'
+                  : 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
+              }`}
+            >
+              <span className="px-2 py-0.5 rounded bg-slate-900/80 text-[11px]">
+                {phase === 'DECLARE' ? '現在地' : '完了'}
+              </span>
+              <span>① 目標宣言</span>
+            </div>
+
+            {/* Step 2 */}
+            <div
+              className={`px-3.5 py-2.5 rounded-lg border flex items-center gap-2 transition ${
+                phase === 'STUDYING_MUTED'
+                  ? 'bg-blue-600/30 border-blue-400 text-white shadow-sm'
+                  : phase === 'REFLECT'
+                  ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
+                  : 'bg-slate-900/60 border-slate-800 text-slate-500'
+              }`}
+            >
+              <span className="px-2 py-0.5 rounded bg-slate-900/80 text-[11px]">
+                {phase === 'STUDYING_MUTED' ? '現在地' : phase === 'REFLECT' ? '完了' : '未到達'}
+              </span>
+              <span>② ZOOM自習中</span>
+            </div>
+
+            {/* Step 3 */}
+            <div
+              className={`px-3.5 py-2.5 rounded-lg border flex items-center gap-2 transition ${
+                phase === 'REFLECT'
+                  ? 'bg-amber-600/30 border-amber-400 text-white shadow-sm'
+                  : 'bg-slate-900/60 border-slate-800 text-slate-500'
+              }`}
+            >
+              <span className="px-2 py-0.5 rounded bg-slate-900/80 text-[11px]">
+                {phase === 'REFLECT' ? '現在地' : '最終段階'}
+              </span>
+              <span>③ 退室時の振り返り（記録完了）</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ヘッダー枠 */}
       <div className="relative flex flex-wrap items-center justify-between gap-4 border-b border-slate-700 pb-4 pr-10">
         <div className="absolute top-0 right-0">
           <HelpButton
             title={isChatRoom ? '雑談ルームの使い方' : '3人1組自習室の使い方'}
             description={
               isChatRoom
-                ? '目標宣言や振り返りなしで気軽に会話・情報交換ができる雑談ルームです。「Zoom自習室を開く」から通話に参加でき、Zoomを閉じてこの画面に戻ると自動で退室処理が完了します。'
-                : '①まず「今回やること」を目標宣言すると入室（Zoomリンク開放）できます。\n②入室後はミュートで集中し、Zoomを閉じてこのタブに戻ると自動で終了・振り返り画面へ切り替わります。'
+                ? '目標宣言や振り返りなしで気軽に会話・情報交換ができる雑談ルームです。「Zoom雑談ルームを開く」から通話に参加し、終わったら「雑談部屋を退室する」を押してください。'
+                : '①まず「今回やること」を目標宣言すると入室（Zoomリンク開放）できます。\n②Zoomを開いて自習し、終了時はこの画面で「終了して退室手続きへ進む」を押します。\n③「退室時の振り返り」を完了した時点で初めて学習時間が記録されます（Zoomを閉じただけでは記録されません）。'
             }
           />
         </div>
@@ -285,9 +321,9 @@ export default function StudyRoomSession({
           </span>
           <h2 className="text-xl font-bold mt-2">
             {isChatRoom && '☕ 雑談部屋（フリートーク・情報交換中）'}
-            {!isChatRoom && phase === 'DECLARE' && '① 入室前ゲート（目標宣言を入力して入室）'}
-            {!isChatRoom && phase === 'STUDYING_MUTED' && '② 集中自習中（宣言完了・ミュート中）'}
-            {!isChatRoom && phase === 'REFLECT' && '③ 終了フェーズ（振り返り＆退室完了）'}
+            {!isChatRoom && phase === 'DECLARE' && '① 目標宣言（入力するとZoom自習室へ入室できます）'}
+            {!isChatRoom && phase === 'STUDYING_MUTED' && '② ZOOM自習中（宣言完了・ミュート集中）'}
+            {!isChatRoom && phase === 'REFLECT' && '③ 退室時の振り返り（ここまで完了で学習時間を記録）'}
           </h2>
         </div>
         {hasEntered && (
@@ -302,6 +338,7 @@ export default function StudyRoomSession({
         )}
       </div>
 
+      {/* 入室前の目標宣言ゲート（自習室のみ必須） */}
       {!isChatRoom && !hasEntered && (
         <div className="relative bg-slate-800 p-5 rounded-xl border-2 border-blue-500/60 space-y-4">
           <div className="flex items-start justify-between gap-2">
@@ -342,11 +379,12 @@ export default function StudyRoomSession({
         </div>
       )}
 
+      {/* Zoom自習室接続案内枠 */}
       <div className="relative bg-blue-950/60 border border-blue-500/40 rounded-xl p-4 flex flex-col md:flex-row items-center justify-between gap-4 pr-12">
         <div className="absolute top-3 right-3">
           <HelpButton
-            title="Zoom連携と自動退室"
-            description="「Zoom自習室を開く」を押すと別タブでZoomが起動します。Zoomを終了してこのブラウザ画面に戻ってくると、サイト側でも自動的に退室処理（自習室は終了フェーズ移行）が行われます。"
+            title="Zoom接続と学習時間の記録条件"
+            description="「Zoom自習室を開く」を押すと別タブでZoomが起動します。Zoomを閉じただけでは学習時間は記録されませんので、自習を終えたら必ずこの画面に戻り「③ 退室時の振り返り」を完了させてください。"
           />
         </div>
         <div className="text-xs space-y-1 text-slate-200">
@@ -354,11 +392,14 @@ export default function StudyRoomSession({
             🎥 {isChatRoom ? 'Zoom雑談ルームへの接続' : 'Zoom自習室への接続ルール（カメラぼかし・マイク制御）'}
           </div>
           {isChatRoom ? (
-            <p>・Zoomを終了してこの画面に戻ると、自動的にサイト側も退室完了になります。</p>
+            <p>・通話が終わったら、この画面の「雑談部屋を退室する」ボタンを押して退出してください。</p>
           ) : (
             <>
               <p>・Zoom入室時は必ず<strong>「背景をぼかす」</strong>をONにし、手元または肩上のみ映してください。</p>
-              <p>・入室後はマイクを<strong>ミュート</strong>にし、Zoomから戻ると自動で終了処理へ進みます。</p>
+              <p>・開始時の挨拶後はマイクを<strong>ミュート</strong>にして自習を進めてください。</p>
+              <p className="text-amber-300 font-bold">
+                ※Zoomを閉じた時点・退室しただけでは学習時間は記録されません。必ずこの画面で「③ 退室時の振り返り」を完了した時点で記録されます。
+              </p>
             </>
           )}
         </div>
@@ -372,9 +413,6 @@ export default function StudyRoomSession({
             href={room.zoomUrl}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={() => {
-              hasOpenedZoomRef.current = true;
-            }}
             className="px-5 py-3 bg-blue-600 hover:bg-blue-500 font-bold rounded-xl text-sm whitespace-nowrap shadow"
           >
             🔗 {isChatRoom ? 'Zoom雑談ルームを開く（別タブ）' : 'Zoom自習室を開く（別タブ）'}
@@ -386,6 +424,7 @@ export default function StudyRoomSession({
         )}
       </div>
 
+      {/* 3人座席グリッド */}
       <div className="relative space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-slate-400">現在の入室メンバー（最大3名）</span>
@@ -461,10 +500,11 @@ export default function StudyRoomSession({
         </div>
       </div>
 
+      {/* 雑談部屋の退室バー（目標宣言・振り返り不要） */}
       {isChatRoom && hasEntered && (
         <div className="flex flex-wrap justify-between items-center gap-3 bg-slate-800 p-4 rounded-xl border border-emerald-500/30">
           <span className="text-sm text-slate-300">
-            雑談部屋では目標宣言や振り返りは不要です。Zoomを閉じて戻ると自動で退室します。
+            雑談部屋では目標宣言や振り返りは不要です。退室するときは下のボタンを押してください。
           </span>
           <button
             onClick={handleLeaveRoom}
@@ -475,27 +515,32 @@ export default function StudyRoomSession({
         </div>
       )}
 
+      {/* 自習室の集中自習中バー */}
       {!isChatRoom && hasEntered && phase === 'STUDYING_MUTED' && (
-        <div className="flex flex-wrap justify-between items-center gap-3 bg-slate-800 p-4 rounded-xl">
-          <span className="text-sm text-slate-300">
-            宣言通り集中しましょう。Zoomを閉じてこのタブに戻ると自動で終了画面へ進みます。
-          </span>
+        <div className="flex flex-wrap justify-between items-center gap-3 bg-slate-800 p-4 rounded-xl border border-blue-500/30">
+          <div className="space-y-0.5">
+            <div className="text-sm text-slate-200 font-bold">
+              宣言通り集中しましょう。自習を終えるときは右のボタンから「③ 退室時の振り返り」へ進んでください。
+            </div>
+            <div className="text-xs text-amber-300">
+              ※Zoomを閉じただけでは学習時間は記録されません。「③ 退室時の振り返り」を完了した時点で記録されます。
+            </div>
+          </div>
           <button
             onClick={() => setPhase('REFLECT')}
-            className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 font-bold rounded-lg text-sm"
+            className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 font-bold rounded-lg text-sm whitespace-nowrap"
           >
-            終了して退室手続きへ進む
+            自習を終了して振り返りへ進む
           </button>
         </div>
       )}
 
+      {/* 自習室の終了反省・退室完了フェーズ */}
       {!isChatRoom && hasEntered && phase === 'REFLECT' && (
-        <div className="bg-slate-800 p-4 rounded-xl border border-emerald-500/40 space-y-3">
-          {returnedFromZoom && (
-            <div className="text-xs font-bold text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 px-3 py-2 rounded-lg">
-              🎥 Zoomからの退室（画面復帰）を検知しました！下のボタンを押すと学習時間を自動記録して退室が完了します。
-            </div>
-          )}
+        <div className="bg-slate-800 p-4 rounded-xl border-2 border-amber-500/50 space-y-3">
+          <div className="text-xs font-bold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-3 py-2 rounded-lg">
+            📝 【最終ステップ】以下の振り返りを入力して「退室して学習時間を自動記録」を押した時点で、今回の学習時間が正式に記録されます。
+          </div>
           <div className="flex flex-wrap items-center gap-4 text-sm">
             <span>宣言した目標は達成できましたか？</span>
             <label className="flex items-center gap-1">
@@ -510,14 +555,14 @@ export default function StudyRoomSession({
               type="text"
               value={reflection}
               onChange={(e) => setReflection(e.target.value)}
-              placeholder="一言振り返り（任意：空欄のまま退室もできます）"
+              placeholder="一言振り返り（任意：空欄のまま記録完了もできます）"
               className="flex-1 px-3 py-2 rounded-lg bg-slate-900 border border-slate-600 text-sm"
             />
             <button
               onClick={handleLeaveRoom}
-              className="px-5 py-2 bg-amber-600 hover:bg-amber-500 font-bold rounded-lg text-sm whitespace-nowrap"
+              className="px-5 py-2 bg-amber-600 hover:bg-amber-500 font-bold rounded-lg text-sm whitespace-nowrap shadow"
             >
-              退室して学習時間を自動記録
+              振り返りを完了して退室・記録する
             </button>
           </div>
         </div>
