@@ -71,9 +71,8 @@ const BLOG_CATEGORIES = ['理論', '計算', '勉強法', '模試結果報告'] 
 type BlogCategory = (typeof BLOG_CATEGORIES)[number];
 
 const IMAGE_ALLOWED_CATEGORIES: BlogCategory[] = ['模試結果報告', '勉強法'];
-const AUTO_DELETE_DAYS = 180; // 180日（約6ヶ月）経過で自動削除
+const AUTO_DELETE_DAYS = 180;
 
-// スマホ写真などを約100KB前後に自動圧縮してストレージ容量を節約する関数
 async function compressImageFile(file: File): Promise<Blob> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -139,7 +138,6 @@ export default function DashboardAndSns({
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
   const [loadingLeaderboard, setLoadingLeaderboard] = useState(false);
 
-  // 投稿フォーム状態
   const [postMode, setPostMode] = useState<'X_SHORT' | 'BLOG'>('X_SHORT');
   const [postCategory, setPostCategory] = useState<BlogCategory>('勉強法');
   const [postSubjectTag, setPostSubjectTag] = useState<string>(userSubject);
@@ -149,7 +147,6 @@ export default function DashboardAndSns({
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
   const [submittingPost, setSubmittingPost] = useState(false);
 
-  // 検索・絞り込み状態
   const [searchKeyword, setSearchKeyword] = useState('');
   const [snsFilter, setSnsFilter] = useState<'ALL' | 'X_SHORT' | 'BLOG'>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
@@ -158,14 +155,12 @@ export default function DashboardAndSns({
   const [posts, setPosts] = useState<SnsPostItem[]>([]);
   const [processingPostId, setProcessingPostId] = useState<string | null>(null);
 
-  // 返信入力状態
   const [openReplyPostIds, setOpenReplyPostIds] = useState<Record<string, boolean>>({});
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
 
   const canAttachImage =
     postMode === 'BLOG' && IMAGE_ALLOWED_CATEGORIES.includes(postCategory);
 
-  // カテゴリやモード変更時に画像添付対象外なら選択画像をクリア
   useEffect(() => {
     if (!canAttachImage && selectedImageFile) {
       setSelectedImageFile(null);
@@ -194,7 +189,6 @@ export default function DashboardAndSns({
     setImagePreviewUrl(URL.createObjectURL(file));
   };
 
-  // 投稿一覧の読み込み ＆ 180日経過した古い投稿・画像の自動削除
   const loadPostsAndAutoCleanup = async () => {
     try {
       const { data: postList } = await supabase
@@ -218,18 +212,17 @@ export default function DashboardAndSns({
         }
       });
 
-      // 期限切れの投稿と添付画像をバックグラウンドで自動削除
       if (expiredRows.length > 0) {
         const expiredPaths = expiredRows
           .map((r) => r.image_path)
           .filter((path): path is string => Boolean(path));
 
         if (expiredPaths.length > 0) {
-          supabase.storage.from('blog-images').remove(expiredPaths).catch(() => {});
+          await supabase.storage.from('blog-images').remove(expiredPaths);
         }
 
         const expiredIds = expiredRows.map((r) => r.id);
-        supabase.from('sns_posts').delete().in('id', expiredIds).catch(() => {});
+        await supabase.from('sns_posts').delete().in('id', expiredIds);
       }
 
       const mappedPosts: SnsPostItem[] = validRows.map((p: any) => ({
@@ -375,7 +368,6 @@ export default function DashboardAndSns({
       let uploadedImageUrl: string | null = null;
       let uploadedImagePath: string | null = null;
 
-      // 「模試結果報告」または「勉強法」のブログ投稿時のみ画像を圧縮アップロード
       if (canAttachImage && selectedImageFile) {
         const compressedBlob = await compressImageFile(selectedImageFile);
         const filePath = `${userId}/${Date.now()}.jpg`;
@@ -459,7 +451,6 @@ export default function DashboardAndSns({
     }
   };
 
-  // いいね切り替え
   const handleToggleLike = async (post: SnsPostItem) => {
     if (processingPostId === post.id) return;
     setProcessingPostId(post.id);
@@ -489,7 +480,6 @@ export default function DashboardAndSns({
     }
   };
 
-  // 返信の追加
   const handleAddReply = async (post: SnsPostItem) => {
     const text = (replyDrafts[post.id] || '').trim();
     if (!text || processingPostId === post.id) return;
@@ -530,7 +520,6 @@ export default function DashboardAndSns({
     }
   };
 
-  // 自分の返信を削除
   const handleDeleteReply = async (post: SnsPostItem, replyId: string) => {
     if (processingPostId === post.id) return;
     setProcessingPostId(post.id);
@@ -557,7 +546,9 @@ export default function DashboardAndSns({
     setProcessingPostId(post.id);
     try {
       if (post.imagePath) {
-        await supabase.storage.from('blog-images').remove([post.imagePath]).catch(() => {});
+        try {
+          await supabase.storage.from('blog-images').remove([post.imagePath]);
+        } catch {}
       }
 
       const { error } = await supabase
@@ -623,7 +614,9 @@ export default function DashboardAndSns({
 
       if (nextCount >= 5) {
         if (latest.image_path) {
-          await supabase.storage.from('blog-images').remove([latest.image_path]).catch(() => {});
+          try {
+            await supabase.storage.from('blog-images').remove([latest.image_path]);
+          } catch {}
         }
         const { error: delErr } = await supabase
           .from('sns_posts')
@@ -679,7 +672,6 @@ export default function DashboardAndSns({
   return (
     <div className="max-w-5xl mx-auto p-4 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 text-white">
       <div className="lg:col-span-5 space-y-6">
-        {/* 合格者平均との比較枠 */}
         <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-bold text-base">📊 合格者平均との比較</h3>
@@ -723,7 +715,6 @@ export default function DashboardAndSns({
           </div>
         </div>
 
-        {/* 学習時間の手入力枠 */}
         <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-bold text-base">⏱️ 学習時間の手入力</h3>
@@ -755,7 +746,6 @@ export default function DashboardAndSns({
           </form>
         </div>
 
-        {/* リーダーボード枠（1週間単位 / 本年度の累計 トグル切り替え） */}
         <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-bold text-base">🏆 リーダーボード</h3>
@@ -838,7 +828,6 @@ export default function DashboardAndSns({
       </div>
 
       <div className="lg:col-span-7 space-y-5">
-        {/* 掲示板＆ブログ投稿フォーム枠 */}
         <div className="bg-slate-900 border border-slate-700 rounded-2xl p-5 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex gap-2">
@@ -869,7 +858,6 @@ export default function DashboardAndSns({
             />
           </div>
 
-          {/* 科目タグ・カテゴリタグ選択 */}
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <select
               value={postSubjectTag}
@@ -923,7 +911,6 @@ export default function DashboardAndSns({
               className="w-full px-3 py-2 bg-slate-800 border border-slate-600 rounded-xl text-sm"
             />
 
-            {/* 画像添付エリア（ブログの「模試結果報告」「勉強法」のみ表示） */}
             {canAttachImage && (
               <div className="bg-slate-800/80 border border-dashed border-amber-500/40 rounded-xl p-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -983,7 +970,6 @@ export default function DashboardAndSns({
           </form>
         </div>
 
-        {/* キーワード検索 ＆ タグ絞り込み ＆ 投稿一覧枠 */}
         <div className="bg-slate-900/40 border border-slate-800 rounded-2xl p-4 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold text-slate-300">
@@ -995,7 +981,6 @@ export default function DashboardAndSns({
             />
           </div>
 
-          {/* キーワード検索ボックス ＋ 科目絞り込み */}
           <div className="flex flex-col sm:flex-row gap-2">
             <input
               type="text"
@@ -1018,7 +1003,6 @@ export default function DashboardAndSns({
             </select>
           </div>
 
-          {/* 投稿種別 ＆ カテゴリタグ絞り込み */}
           <div className="flex flex-wrap gap-1.5 text-xs">
             {(['ALL', 'X_SHORT', 'BLOG'] as const).map((f) => (
               <button
@@ -1061,7 +1045,6 @@ export default function DashboardAndSns({
             ))}
           </div>
 
-          {/* 投稿タイムライン */}
           <div className="space-y-3">
             {visiblePosts.length === 0 ? (
               <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 text-center text-sm text-slate-400">
@@ -1126,7 +1109,6 @@ export default function DashboardAndSns({
                       </div>
                     )}
 
-                    {/* いいね・返信・削除・通報アクションバー */}
                     <div className="pt-2.5 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
                         <button
@@ -1193,7 +1175,6 @@ export default function DashboardAndSns({
                       </div>
                     </div>
 
-                    {/* 返信スレッド ＆ 返信入力フォーム */}
                     {(isReplyOpen || post.replies.length > 0) && (
                       <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2.5">
                         {post.replies.map((rep) => (
