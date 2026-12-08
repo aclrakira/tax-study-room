@@ -44,6 +44,17 @@ const ICE_SERVERS: RTCConfiguration = {
   ],
 };
 
+function pad2(n: number) {
+  return String(n).padStart(2, '0');
+}
+
+function formatCountdown(ms: number) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${pad2(m)}:${pad2(s)}`;
+}
+
 function VideoTile({
   stream,
   isLocal,
@@ -104,12 +115,25 @@ export default function StudyRoomSession({
 }: Props) {
   const isChatRoom = room.mode === 'CHAT';
 
+  // スケジュール時刻の復元（万一未指定でも現在時刻から算出）
+  const fallbackStart = (() => {
+    const d = new Date();
+    const h = d.getMinutes() < 5 ? d.getHours() : d.getHours() + 1;
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, 0, 0, 0).getTime();
+  })();
+  const sessionStartMs = room.sessionStartMs || fallbackStart;
+  const sessionEndMs =
+    room.sessionEndMs || sessionStartMs + (isChatRoom ? 10 : 50) * 60 * 1000;
+
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [activeRoomId, setActiveRoomId] = useState<string>(room.id);
   const [phase, setPhase] = useState<Phase>(isChatRoom ? 'STUDYING_MUTED' : 'DECLARE');
-  const [hasEntered, setHasEntered] = useState<boolean>(isChatRoom);
+  const [goalDeclared, setGoalDeclared] = useState<boolean>(isChatRoom);
+  const [declaredAtMs, setDeclaredAtMs] = useState<number | null>(isChatRoom ? Date.now() : null);
+
   const [myGoal, setMyGoal] = useState('');
   const [reflection, setReflection] = useState('');
   const [achieved, setAchieved] = useState<boolean>(true);
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [participants, setParticipants] = useState<ParticipantItem[]>([]);
   const [myParticipantId, setMyParticipantId] = useState<string | null>(null);
 
@@ -126,37 +150,59 @@ export default function StudyRoomSession({
   const peerConnectionsRef = useRef<Record<string, RTCPeerConnection>>({});
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
 
-  const fetchParticipantsOnly = async () => {
+  const isBeforeStart = !isChatRoom && nowMs < sessionStartMs;
+  const isSessionFinishedTime = !isChatRoom && nowMs >= sessionEndMs;
+  const isMediaActive = isChatRoom || (goalDeclared && !isBeforeStart && phase === 'STUDYING_MUTED');
+
+  // 1秒ごとの同期時計 ＆ 一斉スタート・一斉終了の自動切り替え
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+
+      if (!isChatRoom && goalDeclared) {
+        if (current >= sessionEndMs) {
+          setPhase((prev) => (prev !== 'REFLECT' ? 'REFLECT' : prev));
+        } else if (current >= sessionStartMs) {
+          setPhase((prev) => (prev === 'DECLARE' ? 'STUDYING_MUTED' : prev));
+        }
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isChatRoom, goalDeclared, sessionStartMs, sessionEndMs]);
+
+  // 参加者同期（3+1→2+2の自動再編成が行われた場合も新しいroom_idへ自動追従）
+  const syncParticipants = async () => {
     try {
+      let targetRoomId = activeRoomId;
+
+      if (!isChatRoom) {
+        const { data: myRows } = await supabase
+          .from('room_participants')
+          .select('id, room_id, goal_declaration')
+          .eq('user_id', currentUser.userId)
+          .eq('is_active', true)
+          .order('created_at', { ascending: false })
+          .limit(1);
+
+        if (myRows && myRows.length > 0) {
+          targetRoomId = myRows[0].room_id;
+          setMyParticipantId(myRows[0].id);
+          if (targetRoomId !== activeRoomId) {
+            setActiveRoomId(targetRoomId);
+          }
+          if (myRows[0].goal_declaration && !goalDeclared) {
+            setMyGoal(myRows[0].goal_declaration);
+            setGoalDeclared(true);
+            setDeclaredAtMs(Date.now());
+          }
+        }
+      }
+
       const { data: list } = await supabase
         .from('room_participants')
         .select('*')
-        .eq('room_id', room.id)
-        .eq('is_active', true);
-
-      setParticipants(
-        (list || []).map((p: any) => ({
-          id: p.id,
-          userId: p.user_id,
-          displayName: p.display_name,
-          studySubject: p.study_subject,
-          targetPassYear: p.target_pass_year || 2027,
-          fiscalYearMinutes: p.fiscal_year_minutes || 0,
-          streakDays: p.streak_days || 1,
-          titleBadge: p.title_badge || '駆け出し受験生',
-          goalDeclaration: p.goal_declaration || '',
-          isMuted: Boolean(p.is_muted),
-        }))
-      );
-    } catch {}
-  };
-
-  const registerAndSyncParticipants = async (initialGoal = '') => {
-    try {
-      const { data: list } = await supabase
-        .from('room_participants')
-        .select('*')
-        .eq('room_id', room.id)
+        .eq('room_id', targetRoomId)
         .eq('is_active', true);
 
       let currentList = list || [];
@@ -166,7 +212,7 @@ export default function StudyRoomSession({
         const { data: created } = await supabase
           .from('room_participants')
           .insert({
-            room_id: room.id,
+            room_id: targetRoomId,
             user_id: currentUser.userId,
             display_name: currentUser.displayName,
             study_subject: currentUser.studySubject,
@@ -174,7 +220,7 @@ export default function StudyRoomSession({
             fiscal_year_minutes: currentUser.fiscalYearMinutes,
             streak_days: currentUser.streakDays,
             title_badge: currentUser.titleBadge,
-            goal_declaration: initialGoal,
+            goal_declaration: myGoal.trim(),
             is_muted: !isChatRoom,
             is_active: true,
           })
@@ -214,7 +260,7 @@ export default function StudyRoomSession({
           fiscalYearMinutes: currentUser.fiscalYearMinutes,
           streakDays: currentUser.streakDays,
           titleBadge: currentUser.titleBadge,
-          goalDeclaration: initialGoal,
+          goalDeclaration: myGoal,
           isMuted: !isChatRoom,
         },
       ]);
@@ -222,31 +268,14 @@ export default function StudyRoomSession({
   };
 
   useEffect(() => {
-    if (hasEntered) {
-      registerAndSyncParticipants(myGoal);
-    } else {
-      fetchParticipantsOnly();
-    }
-    const poll = setInterval(() => {
-      if (hasEntered) {
-        registerAndSyncParticipants(myGoal);
-      } else {
-        fetchParticipantsOnly();
-      }
-    }, 10000);
+    syncParticipants();
+    const poll = setInterval(syncParticipants, 5000);
     return () => clearInterval(poll);
-  }, [room.id, hasEntered]);
-
-  useEffect(() => {
-    if (!hasEntered) return;
-    if (!isChatRoom && phase !== 'STUDYING_MUTED') return;
-    const timer = setInterval(() => setElapsedSeconds((prev) => prev + 1), 1000);
-    return () => clearInterval(timer);
-  }, [hasEntered, isChatRoom, phase]);
+  }, [activeRoomId]);
 
   // 1. 画面全体ぼかしカメラ ＋ 強制ミュート（自習室は音声完全OFF）の起動処理
   useEffect(() => {
-    if (!hasEntered) return;
+    if (!isMediaActive) return;
 
     let cancelled = false;
     let drawTimer: ReturnType<typeof setInterval> | null = null;
@@ -284,7 +313,6 @@ export default function StudyRoomSession({
       try {
         setCameraStatusText('全体ぼかしカメラを起動中...');
 
-        // 自習室では audio: false を強制（マイク権限も音声送信も一切行わない）
         rawStream = await navigator.mediaDevices.getUserMedia({
           video: { width: { ideal: 480 }, height: { ideal: 270 }, facingMode: 'user' },
           audio: isChatRoom,
@@ -311,13 +339,11 @@ export default function StudyRoomSession({
         const width = hiddenVideo.videoWidth || 480;
         const height = hiddenVideo.videoHeight || 270;
 
-        // 画面全体をぼかすための縮小中間キャンバス（全ブラウザ・iOS Safariでも確実に全体がぼける）
         const tinyCanvas = document.createElement('canvas');
         tinyCanvas.width = 24;
         tinyCanvas.height = 14;
         const tinyCtx = tinyCanvas.getContext('2d');
 
-        // 配信用出力キャンバス（全体ぼかし済みの映像のみをWebRTCへ流す）
         const outCanvas = document.createElement('canvas');
         outCanvas.width = width;
         outCanvas.height = height;
@@ -327,11 +353,9 @@ export default function StudyRoomSession({
           if (cancelled || !tinyCtx || !outCtx) return;
           if (hiddenVideo.readyState < 2) return;
 
-          // 1. 画面全体を極小サイズへ縮小描画してディテールを完全にぼかす
           tinyCtx.imageSmoothingEnabled = true;
           tinyCtx.drawImage(hiddenVideo, 0, 0, tinyCanvas.width, tinyCanvas.height);
 
-          // 2. 出力キャンバスへ滑らかに拡大＋ガウスぼかしを適用して画面全体を均一にぼかす
           outCtx.save();
           outCtx.imageSmoothingEnabled = true;
           if ('filter' in outCtx) {
@@ -341,7 +365,6 @@ export default function StudyRoomSession({
           outCtx.restore();
         };
 
-        // 初回フレームを即描画し、以降はタブ切り替え中も途切れないよう15fpsで更新
         drawFullBlurredFrame();
         drawTimer = setInterval(drawFullBlurredFrame, 66);
 
@@ -355,7 +378,6 @@ export default function StudyRoomSession({
         setLocalBlurredStream(canvasStream);
         setCameraStatusText('');
 
-        // すでに接続中のWebRTCピアにも全体ぼかし済みトラックをセット
         const videoTrack = canvasStream.getVideoTracks()[0];
         const audioTrack = canvasStream.getAudioTracks()[0];
         Object.values(peerConnectionsRef.current).forEach((pc) => {
@@ -386,9 +408,9 @@ export default function StudyRoomSession({
     })();
 
     return cleanupMedia;
-  }, [hasEntered, cameraEnabled, isChatRoom]);
+  }, [isMediaActive, cameraEnabled, isChatRoom]);
 
-  // 雑談部屋のマイクON/OFF切替（自習室では常にマイク無効）
+  // 雑談部屋のマイクON/OFF切替
   useEffect(() => {
     if (!isChatRoom) return;
     if (rawCameraStreamRef.current) {
@@ -405,9 +427,9 @@ export default function StudyRoomSession({
 
   // 2. Supabase Realtime を使った最大3人WebRTCメッシュ接続
   useEffect(() => {
-    if (!hasEntered) return;
+    if (!isMediaActive) return;
 
-    const channel = supabase.channel(`room-webrtc-${room.id}`, {
+    const channel = supabase.channel(`room-webrtc-${activeRoomId}`, {
       config: { broadcast: { self: false } },
     });
     channelRef.current = channel;
@@ -576,41 +598,90 @@ export default function StudyRoomSession({
       supabase.removeChannel(channel);
       channelRef.current = null;
     };
-  }, [hasEntered, room.id, currentUser.userId, isChatRoom]);
+  }, [isMediaActive, activeRoomId, currentUser.userId, isChatRoom]);
 
-  const handleStartStudy = async () => {
+  // 目標宣言の確定（開始前なら保存して開始時刻まで待機、開始済みなら即自習スタート）
+  const handleConfirmGoal = async () => {
     if (!myGoal.trim()) {
-      alert('入室するには、ルーム終了までにやることを宣言してください。');
+      alert('この50分間でやることを目標宣言してください。');
       return;
     }
-    setHasEntered(true);
-    setPhase('STUDYING_MUTED');
-    await registerAndSyncParticipants(myGoal.trim());
+
+    const trimmed = myGoal.trim();
+    const nowTime = Date.now();
+    setGoalDeclared(true);
+    setDeclaredAtMs(nowTime);
+
+    if (nowTime >= sessionStartMs) {
+      setPhase(nowTime >= sessionEndMs ? 'REFLECT' : 'STUDYING_MUTED');
+    }
+
+    try {
+      if (myParticipantId) {
+        await supabase
+          .from('room_participants')
+          .update({ goal_declaration: trimmed })
+          .eq('id', myParticipantId);
+      }
+      await syncParticipants();
+    } catch {}
   };
 
-  const handleAbortBeforeEnter = async () => {
+  // 終了時刻（:50）前の途中退室（学習時間は記録しないペナルティ）
+  const handleEarlyLeaveWithoutRecord = async () => {
+    if (isLeavingRef.current) return;
+
+    const endLabel = `${pad2(new Date(sessionEndMs).getHours())}:${pad2(
+      new Date(sessionEndMs).getMinutes()
+    )}`;
+    if (
+      !window.confirm(
+        `終了時刻（${endLabel}）より前に途中退室すると、今回の学習時間は一切記録されません。\n本当に途中退室しますか？`
+      )
+    ) {
+      return;
+    }
+
+    isLeavingRef.current = true;
     try {
-      const nextCount = Math.max(0, participants.length);
-      if (nextCount === 0) {
+      if (myParticipantId) {
         await supabase
-          .from('study_rooms')
-          .update({ current_count: 0, status: 'FINISHED' })
-          .eq('id', room.id);
+          .from('room_participants')
+          .update({ is_active: false })
+          .eq('id', myParticipantId);
       } else {
         await supabase
-          .from('study_rooms')
-          .update({ current_count: nextCount, status: 'WAITING' })
-          .eq('id', room.id);
+          .from('room_participants')
+          .update({ is_active: false })
+          .eq('room_id', activeRoomId)
+          .eq('user_id', currentUser.userId);
       }
+
+      const nextCount = Math.max(0, participants.length - 1);
+      await supabase
+        .from('study_rooms')
+        .update({
+          current_count: nextCount,
+          status: nextCount === 0 ? 'FINISHED' : 'WAITING',
+        })
+        .eq('id', activeRoomId);
     } catch {}
+
+    alert('途中退室したため、今回の学習時間は記録されませんでした。');
     onCancelEntry();
   };
 
-  const handleLeaveRoom = async () => {
+  // 50分完了後の振り返り完了＆学習時間記録（雑談部屋は記録なしで退室）
+  const handleCompleteSession = async () => {
     if (isLeavingRef.current) return;
     isLeavingRef.current = true;
 
-    const studiedMinutes = Math.max(1, Math.round(elapsedSeconds / 60));
+    const effectiveStart = Math.max(sessionStartMs, declaredAtMs || sessionStartMs);
+    const studiedMinutes = Math.min(
+      50,
+      Math.max(1, Math.round((sessionEndMs - effectiveStart) / 60000))
+    );
+
     try {
       if (myParticipantId) {
         await supabase
@@ -629,17 +700,24 @@ export default function StudyRoomSession({
           current_count: nextCount,
           status: nextCount === 0 ? 'FINISHED' : 'WAITING',
         })
-        .eq('id', room.id);
+        .eq('id', activeRoomId);
     } catch {}
+
     onCompleteAndRecord(studiedMinutes);
   };
 
   const visibleParticipants = participants.filter((p) => !blockedUserIds.includes(p.userId));
   const slots = [0, 1, 2].map((idx) => visibleParticipants[idx] || null);
 
+  const startDateObj = new Date(sessionStartMs);
+  const endDateObj = new Date(sessionEndMs);
+  const timeRangeLabel = `${pad2(startDateObj.getHours())}:${pad2(
+    startDateObj.getMinutes()
+  )}〜${pad2(endDateObj.getHours())}:${pad2(endDateObj.getMinutes())}`;
+
   const steps: Array<{ key: Phase; label: string }> = [
-    { key: 'DECLARE', label: '① 目標宣言' },
-    { key: 'STUDYING_MUTED', label: '② 集中自習中（画面全体ぼかし・完全ミュート）' },
+    { key: 'DECLARE', label: '① 目標宣言（開始前待機）' },
+    { key: 'STUDYING_MUTED', label: '② 集中自習中（50分一斉タイマー）' },
     { key: 'REFLECT', label: '③ 退室時の振り返り（記録完了）' },
   ];
 
@@ -670,11 +748,11 @@ export default function StudyRoomSession({
       <div className="relative flex flex-wrap items-center justify-between gap-4 border-b border-slate-700 pb-4 pr-10">
         <div className="absolute top-0 right-0">
           <HelpButton
-            title={isChatRoom ? '雑談ルームの使い方' : '3人1組自習室の使い方'}
+            title={isChatRoom ? '休憩タイム雑談部屋' : '定時一斉スタート自習室'}
             description={
               isChatRoom
-                ? '目標宣言や振り返りなしで気軽に会話・情報交換ができる雑談ルームです。プライバシー保護のため画面全体に自動でぼかしがかかります。'
-                : '①「今回やること」を目標宣言すると入室できます。\n②入室後は画面全体に自動ぼかし＋完全ミュート（音声送信なし）でカメラが繋がります。\n③「③ 退室時の振り返り」を完了した時点で初めて学習時間が記録されます。'
+                ? '毎時50分〜00分の10分間休憩タイム限定で開放される雑談ルームです。画面全体には自動でぼかしがかかります。'
+                : '①開始時刻までに「この50分間でやること」を宣言します。\n②00分ちょうどに全員一斉スタートし、50分ちょうどに自動で振り返り画面へ切り替わります。\n③50分の終了前に途中退室すると学習時間は記録されません。'
             }
           />
         </div>
@@ -684,77 +762,102 @@ export default function StudyRoomSession({
               isChatRoom ? 'bg-emerald-600' : 'bg-blue-600'
             }`}
           >
-            {room.mode === 'RANDOM' && `ランダムマッチング（${room.subject}）`}
-            {room.mode === 'ORIGINAL' && `オリジナルルーム（${room.subject}）`}
-            {room.mode === 'CHAT' && `雑談部屋：${room.chatTheme || '息抜きトーク'}`}
+            {isChatRoom
+              ? `☕ 10分間休憩・雑談部屋（${timeRangeLabel}）`
+              : `⏰ 定時一斉自習回（${timeRangeLabel}）`}
           </span>
           <h2 className="text-xl font-bold mt-2">
-            {isChatRoom && '☕ 雑談部屋（画面全体ぼかし自動適用・会話OK）'}
-            {!isChatRoom && phase === 'DECLARE' && '① 目標宣言（入力すると自習室へ入室できます）'}
+            {isChatRoom && '☕ 休憩雑談タイム（画面全体ぼかし自動適用・会話OK）'}
+            {!isChatRoom && phase === 'DECLARE' && '① 目標宣言 ＆ 一斉スタート待機'}
             {!isChatRoom && phase === 'STUDYING_MUTED' && '② 集中自習中（画面全体ぼかし強制・完全ミュート）'}
-            {!isChatRoom && phase === 'REFLECT' && '③ 退室時の振り返り（ここまで完了で学習時間を記録）'}
+            {!isChatRoom && phase === 'REFLECT' && '③ 退室時の振り返り（完了で学習時間を記録）'}
           </h2>
         </div>
-        {hasEntered && (
-          <div className="text-right">
-            <div className="text-xs text-slate-400">
-              {isChatRoom ? '今回の滞在時間' : '今回の自習経過'}
-            </div>
-            <div className="text-2xl font-mono font-bold text-emerald-400">
-              {Math.floor(elapsedSeconds / 60)}分 {elapsedSeconds % 60}秒
-            </div>
-          </div>
-        )}
+
+        {/* 一斉同期カウントダウン */}
+        <div className="text-right">
+          {isChatRoom ? (
+            <>
+              <div className="text-xs text-slate-400">休憩タイム終了まで</div>
+              <div className="text-2xl font-mono font-bold text-emerald-400">
+                {formatCountdown(sessionEndMs - nowMs)}
+              </div>
+            </>
+          ) : isBeforeStart ? (
+            <>
+              <div className="text-xs text-amber-300 font-bold">一斉スタートまであと</div>
+              <div className="text-2xl font-mono font-extrabold text-amber-300">
+                {formatCountdown(sessionStartMs - nowMs)}
+              </div>
+            </>
+          ) : !isSessionFinishedTime ? (
+            <>
+              <div className="text-xs text-slate-400">
+                {pad2(endDateObj.getHours())}:50 一斉終了まで残り
+              </div>
+              <div className="text-2xl font-mono font-bold text-emerald-400">
+                {formatCountdown(sessionEndMs - nowMs)}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="text-xs text-emerald-300 font-bold">50分自習完了！</div>
+              <div className="text-lg font-extrabold text-emerald-400">振り返り入力受付中</div>
+            </>
+          )}
+        </div>
       </div>
 
-      {/* 入室前の目標宣言ゲート（自習室のみ必須） */}
-      {!isChatRoom && !hasEntered && (
+      {/* ① 目標宣言 ＆ 開始前待機パネル（自習室） */}
+      {!isChatRoom && (!goalDeclared || isBeforeStart) && (
         <div className="relative bg-slate-800 p-5 rounded-xl border-2 border-blue-500/60 space-y-4">
           <div className="flex items-start justify-between gap-2">
             <div>
               <h3 className="text-base font-bold text-blue-300">
-                ✍️ ルーム入室前に「今回やること」を宣言してください
+                {goalDeclared
+                  ? '✅ 目標宣言済み！開始時刻（00分）になると自動で一斉スタートします'
+                  : `✍️ ${timeRangeLabel} の50分間でやることを宣言してください`}
               </h3>
               <p className="text-xs text-slate-300 mt-1">
-                目標宣言を入力して「宣言して入室する」を押すと、画面全体ぼかしカメラが自動起動して3人部屋に入室できます。
+                終了時刻（{pad2(endDateObj.getHours())}:50）が決まっているため、50分で確実に終わる具体的な分量を設定しましょう。
               </p>
             </div>
             <HelpButton
-              title="入室前の目標宣言"
-              description="自習室ではダラダラ勉強を防ぐため、入室前に具体的なタスク宣言を必須としています。宣言内容は同じ部屋の最大3名のメンバーに表示されます。"
+              title="事前目標宣言と一斉スタート"
+              description="開始時刻までに目標宣言を保存しておくと、00分になった瞬間に同じ部屋の全員で一斉にカメラとカウントダウンがスタートします。"
             />
           </div>
+
           <div className="flex flex-col md:flex-row gap-2">
             <input
               type="text"
               value={myGoal}
               onChange={(e) => setMyGoal(e.target.value)}
-              placeholder="例：簿記論の個別問題集を15ページ進める！"
+              placeholder="例：簿記論の個別問題集を4題解いて丸付けまで終わらせる！"
               className="flex-1 px-3.5 py-2.5 rounded-lg bg-slate-900 border border-slate-600 text-sm"
             />
             <button
-              onClick={handleStartStudy}
+              type="button"
+              onClick={handleConfirmGoal}
               className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 font-bold rounded-lg text-sm whitespace-nowrap shadow"
             >
-              宣言して入室する
-            </button>
-            <button
-              onClick={handleAbortBeforeEnter}
-              className="px-4 py-2.5 bg-slate-700 hover:bg-slate-600 text-slate-300 font-bold rounded-lg text-xs whitespace-nowrap"
-            >
-              ロビーへ戻る
+              {goalDeclared
+                ? '宣言内容を更新する'
+                : isBeforeStart
+                ? '目標を保存して開始を待つ'
+                : '宣言して自習を開始する'}
             </button>
           </div>
         </div>
       )}
 
       {/* 自動全体ぼかし＆強制ミュート ステータスバー */}
-      {hasEntered && (
+      {isMediaActive && (
         <div className="relative bg-blue-950/60 border border-blue-500/40 rounded-xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 pr-12">
           <div className="absolute top-3 right-3">
             <HelpButton
-              title="画面全体ぼかし・強制ミュートの仕組み"
-              description="プライバシー保護のため、顔・手元のノート・背景を含むカメラの画面全体に強いぼかし加工を施した映像のみを相手へ送信します。また自習室ではマイクの音声取得自体を行わないため、操作に関わらず100%ミュートが維持されます。"
+              title="画面全体ぼかし・強制ミュート"
+              description="プライバシー保護のため、顔・手元のノート・背景を含むカメラの画面全体に強いぼかし加工を施した映像のみを相手へ送信します。自習室ではマイクの音声取得を行わないため100%ミュートが維持されます。"
             />
           </div>
           <div className="text-xs space-y-1 text-slate-200">
@@ -762,13 +865,13 @@ export default function StudyRoomSession({
               🛡️ {isChatRoom ? '画面全体ぼかし自動適用中（雑談マイク有効）' : '画面全体ぼかし自動強制 ＋ マイク完全ミュート強制中'}
             </div>
             {isChatRoom ? (
-              <p>・プライバシー保護のため画面全体に自動でぼかしがかかります。マイクは右のボタンでいつでもON/OFFできます。</p>
+              <p>・プライバシー保護のため画面全体に自動でぼかしがかかります。マイクは右のボタンでON/OFFできます。</p>
             ) : (
               <>
                 <p>・顔や手元の文字が特定されないよう、<strong>カメラの画面全体に強いぼかしをかけた映像のみ</strong>が共有されます。</p>
                 <p>・自習室では音声データを一切送信しないため、<strong>マイクは常に完全ミュート（解除不可）</strong>です。</p>
                 <p className="text-amber-300 font-bold">
-                  ※画面を閉じただけでは学習時間は記録されません。必ず「③ 退室時の振り返り」を完了した時点で記録されます。
+                  ※{pad2(endDateObj.getHours())}:50 の終了時刻前に途中退室すると学習時間は記録されません。
                 </p>
               </>
             )}
@@ -808,13 +911,15 @@ export default function StudyRoomSession({
         </div>
       )}
 
-      {/* 3人座席グリッド（ライブ全体ぼかし映像付き） */}
+      {/* 3人座席グリッド */}
       <div className="relative space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-bold text-slate-400">現在の入室メンバー（最大3名）</span>
+          <span className="text-xs font-bold text-slate-400">
+            同じ回のメンバー（{visibleParticipants.length}/3名）
+          </span>
           <HelpButton
-            title="3人座席カード"
-            description="入室中のメンバーの全体ぼかしカメラ映像・受験科目・目標宣言が表示されます。迷惑行為があった場合はカード右下の「ブロック」「通報してブロック」から非表示にできます。"
+            title="2〜3人座席カード"
+            description="同科目優先で自動振り分けされたメンバーの全体ぼかしカメラ映像・受験科目・目標宣言が表示されます。"
           />
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -825,20 +930,29 @@ export default function StudyRoomSession({
                 className="bg-slate-800 rounded-xl p-4 border border-slate-700 flex flex-col justify-between space-y-3"
               >
                 <div className="space-y-2.5 text-xs">
-                  <VideoTile
-                    stream={
-                      m.userId === currentUser.userId
-                        ? localBlurredStream
-                        : remoteStreams[m.userId] || null
-                    }
-                    isLocal={m.userId === currentUser.userId}
-                    displayName={m.displayName}
-                    cameraStatus={
-                      m.userId === currentUser.userId
-                        ? cameraStatusText
-                        : '相手のカメラ映像を待機中...'
-                    }
-                  />
+                  {isMediaActive ? (
+                    <VideoTile
+                      stream={
+                        m.userId === currentUser.userId
+                          ? localBlurredStream
+                          : remoteStreams[m.userId] || null
+                      }
+                      isLocal={m.userId === currentUser.userId}
+                      displayName={m.displayName}
+                      cameraStatus={
+                        m.userId === currentUser.userId
+                          ? cameraStatusText
+                          : '相手のカメラ映像を待機中...'
+                      }
+                    />
+                  ) : (
+                    <div className="w-full aspect-video bg-slate-950/90 rounded-lg border border-slate-700/80 flex flex-col items-center justify-center text-center px-3 space-y-1">
+                      <span className="text-2xl">⏳</span>
+                      <span className="text-xs font-bold text-blue-300">
+                        {isBeforeStart ? '開始時刻（00分）にカメラ一斉起動' : '自習終了・振り返り中'}
+                      </span>
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-sm text-white">
@@ -852,7 +966,7 @@ export default function StudyRoomSession({
                   <div className="flex items-center justify-between text-[11px] text-slate-400">
                     <span>🔒 画面全体ぼかし強制</span>
                     <span className="text-emerald-400 font-bold">
-                      {isChatRoom ? '🎙️ 雑談ルーム' : '🔇 完全ミュート中'}
+                      {isChatRoom ? '🎙️ 休憩雑談' : '🔇 完全ミュート'}
                     </span>
                   </div>
 
@@ -867,8 +981,8 @@ export default function StudyRoomSession({
                     <div className="p-2.5 bg-slate-700/50 rounded text-slate-200">
                       <span className="text-slate-400">今回の宣言：</span>
                       {m.userId === currentUser.userId
-                        ? myGoal || m.goalDeclaration || '（未宣言）'
-                        : m.goalDeclaration || '（宣言入力中...）'}
+                        ? myGoal || m.goalDeclaration || '（入力待ち...）'
+                        : m.goalDeclaration || '（開始前の目標入力中...）'}
                     </div>
                   )}
                 </div>
@@ -896,22 +1010,22 @@ export default function StudyRoomSession({
                 className="bg-slate-800/40 rounded-xl p-4 border border-dashed border-slate-700 flex flex-col items-center justify-center text-center text-slate-500 min-h-[260px]"
               >
                 <span className="text-2xl mb-1">🪑</span>
-                <div className="text-xs font-bold">空き席（他の受験生の入室待ち）</div>
-                <div className="text-[11px] mt-1">最大3名まで自動でマッチングされます</div>
+                <div className="text-xs font-bold">空き席（他の受験生のエントリー待ち）</div>
+                <div className="text-[11px] mt-1">開始時刻までに2〜3人グループへ自動調整されます</div>
               </div>
             )
           )}
         </div>
       </div>
 
-      {/* 雑談部屋の退室バー（目標宣言・振り返り不要） */}
-      {isChatRoom && hasEntered && (
+      {/* 雑談部屋の退室バー */}
+      {isChatRoom && (
         <div className="flex flex-wrap justify-between items-center gap-3 bg-slate-800 p-4 rounded-xl border border-emerald-500/30">
           <span className="text-sm text-slate-300">
-            雑談部屋では目標宣言や振り返りは不要です。退室するときは下のボタンを押してください。
+            10分間の休憩雑談部屋です。次の自習回に備えて退室するときは右のボタンを押してください。
           </span>
           <button
-            onClick={handleLeaveRoom}
+            onClick={handleCompleteSession}
             className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 font-bold rounded-lg text-sm whitespace-nowrap"
           >
             雑談部屋を退室する
@@ -919,31 +1033,32 @@ export default function StudyRoomSession({
         </div>
       )}
 
-      {/* 自習室の集中自習中バー */}
-      {!isChatRoom && hasEntered && phase === 'STUDYING_MUTED' && (
-        <div className="flex flex-wrap justify-between items-center gap-3 bg-slate-800 p-4 rounded-xl border border-blue-500/30">
+      {/* 自習室の途中退室バー（50分完了前は記録なしのみ） */}
+      {!isChatRoom && phase !== 'REFLECT' && (
+        <div className="flex flex-wrap justify-between items-center gap-3 bg-slate-800/80 p-4 rounded-xl border border-slate-700">
           <div className="space-y-0.5">
-            <div className="text-sm text-slate-200 font-bold">
-              宣言通り集中しましょう。自習を終えるときは右のボタンから「③ 退室時の振り返り」へ進んでください。
+            <div className="text-xs font-bold text-slate-200">
+              {pad2(endDateObj.getHours())}:50 になると自動で「③ 退室時の振り返り画面」へ切り替わります。
             </div>
-            <div className="text-xs text-amber-300">
-              ※画面を閉じただけでは学習時間は記録されません。「③ 退室時の振り返り」を完了した時点で記録されます。
+            <div className="text-[11px] text-amber-300">
+              ※集中力維持のため、終了時刻（{pad2(endDateObj.getHours())}:50）より前に途中退室すると学習時間は記録されません。
             </div>
           </div>
           <button
-            onClick={() => setPhase('REFLECT')}
-            className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 font-bold rounded-lg text-sm whitespace-nowrap"
+            type="button"
+            onClick={handleEarlyLeaveWithoutRecord}
+            className="px-4 py-2 bg-slate-700 hover:bg-rose-900/70 border border-slate-600 hover:border-rose-500/50 text-slate-300 hover:text-rose-200 font-bold rounded-lg text-xs whitespace-nowrap transition"
           >
-            自習を終了して振り返りへ進む
+            途中退室する（記録なし）
           </button>
         </div>
       )}
 
-      {/* 自習室の終了反省・退室完了フェーズ */}
-      {!isChatRoom && hasEntered && phase === 'REFLECT' && (
-        <div className="bg-slate-800 p-4 rounded-xl border-2 border-amber-500/50 space-y-3">
+      {/* ③ 50分完了後の振り返り＆記録完了フェーズ */}
+      {!isChatRoom && phase === 'REFLECT' && (
+        <div className="bg-slate-800 p-5 rounded-xl border-2 border-amber-500/60 space-y-3">
           <div className="text-xs font-bold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-3 py-2 rounded-lg">
-            📝 【最終ステップ】以下の振り返りを入力して「振り返りを完了して退室・記録する」を押した時点で、今回の学習時間が正式に記録されます。
+            🎉 50分間の自習お疲れさまでした！以下の振り返りを完了すると学習時間が正式に記録されます。
           </div>
           <div className="flex flex-wrap items-center gap-4 text-sm">
             <span>宣言した目標は達成できましたか？</span>
@@ -963,8 +1078,9 @@ export default function StudyRoomSession({
               className="flex-1 px-3 py-2 rounded-lg bg-slate-900 border border-slate-600 text-sm"
             />
             <button
-              onClick={handleLeaveRoom}
-              className="px-5 py-2 bg-amber-600 hover:bg-amber-500 font-bold rounded-lg text-sm whitespace-nowrap shadow"
+              type="button"
+              onClick={handleCompleteSession}
+              className="px-5 py-2.5 bg-amber-600 hover:bg-amber-500 font-bold rounded-lg text-sm whitespace-nowrap shadow"
             >
               振り返りを完了して退室・記録する
             </button>
