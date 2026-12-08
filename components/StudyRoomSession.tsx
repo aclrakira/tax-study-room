@@ -56,6 +56,10 @@ export default function StudyRoomSession({
   const [participants, setParticipants] = useState<ParticipantItem[]>([]);
   const [myParticipantId, setMyParticipantId] = useState<string | null>(null);
 
+  // 自習室でのぼかし・ミュート強制確認
+  const [blurConfirmed, setBlurConfirmed] = useState(false);
+  const [muteConfirmed, setMuteConfirmed] = useState(false);
+
   const isLeavingRef = useRef(false);
 
   const fetchParticipantsOnly = async () => {
@@ -241,9 +245,11 @@ export default function StudyRoomSession({
     { key: 'REFLECT', label: '③ 退室時の振り返り（記録完了）' },
   ];
 
+  const isZoomUnlocked = isChatRoom || (blurConfirmed && muteConfirmed);
+
   return (
     <div className="max-w-5xl mx-auto p-6 bg-slate-900 text-white rounded-2xl border border-slate-700 space-y-6">
-      {/* 現在地ステップバー（自習室のみ表示） */}
+      {/* 進行ステップバー（現在地をハイライトし、他は地味に表示） */}
       {!isChatRoom && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs font-bold">
           {steps.map((s) => {
@@ -251,18 +257,13 @@ export default function StudyRoomSession({
             return (
               <div
                 key={s.key}
-                className={`px-4 py-3 rounded-xl border flex items-center justify-center gap-2 transition ${
+                className={`px-4 py-3 rounded-xl border text-center transition ${
                   isCurrent
-                    ? 'bg-blue-600/30 border-blue-400 text-white shadow'
-                    : 'bg-slate-950/60 border-slate-800 text-slate-500'
+                    ? 'bg-blue-600 border-blue-300 text-white shadow-lg shadow-blue-950/60'
+                    : 'bg-slate-950/40 border-slate-800/70 text-slate-600'
                 }`}
               >
-                {isCurrent && (
-                  <span className="px-2 py-0.5 rounded bg-blue-500 text-white text-[10px]">
-                    現在地
-                  </span>
-                )}
-                <span>{s.label}</span>
+                {s.label}
               </div>
             );
           })}
@@ -277,7 +278,7 @@ export default function StudyRoomSession({
             description={
               isChatRoom
                 ? '目標宣言や振り返りなしで気軽に会話・情報交換ができる雑談ルームです。「Zoom雑談ルームを開く」から通話に参加し、終わったら「雑談部屋を退室する」を押してください。'
-                : '①まず「今回やること」を目標宣言すると入室（Zoomリンク開放）できます。\n②Zoomを開いて自習し、終了時はこの画面で「終了して退室手続きへ進む」を押します。\n③「退室時の振り返り」を完了した時点で初めて学習時間が記録されます（Zoomを閉じただけでは記録されません）。'
+                : '①まず「今回やること」を目標宣言すると入室（Zoomリンク開放）できます。\n②Zoomの背景ぼかし・ミュートにチェックを入れて自習し、終了時はこの画面で「自習を終了して振り返りへ進む」を押します。\n③「退室時の振り返り」を完了した時点で初めて学習時間が記録されます（Zoomを閉じただけでは記録されません）。'
             }
           />
         </div>
@@ -351,48 +352,85 @@ export default function StudyRoomSession({
         </div>
       )}
 
-      {/* Zoom自習室接続案内枠 */}
-      <div className="relative bg-blue-950/60 border border-blue-500/40 rounded-xl p-4 flex flex-col md:flex-row items-center justify-between gap-4 pr-12">
+      {/* Zoom自習室接続案内枠（ぼかし・ミュート強制チェック付き） */}
+      <div className="relative bg-blue-950/60 border border-blue-500/40 rounded-xl p-4 space-y-3 pr-12">
         <div className="absolute top-3 right-3">
           <HelpButton
-            title="Zoom接続と学習時間の記録条件"
-            description="「Zoom自習室を開く」を押すと別タブでZoomが起動します。Zoomを閉じただけでは学習時間は記録されませんので、自習を終えたら必ずこの画面に戻り「③ 退室時の振り返り」を完了させてください。"
+            title="ぼかし・ミュート強制と記録条件"
+            description="プライバシー保護と集中維持のため、自習室では「背景ぼかし」と「マイクミュート」を強制しています。両方への同意チェックを入れるとZoomリンクが有効になります。また、Zoomを閉じただけでは学習時間は記録されず、必ず「③ 退室時の振り返り」を完了してください。"
           />
         </div>
-        <div className="text-xs space-y-1 text-slate-200">
-          <div className="font-bold text-sm text-blue-300">
-            🎥 {isChatRoom ? 'Zoom雑談ルームへの接続' : 'Zoom自習室への接続ルール（カメラぼかし・マイク制御）'}
+
+        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div className="text-xs space-y-1 text-slate-200">
+            <div className="font-bold text-sm text-blue-300">
+              🎥 {isChatRoom ? 'Zoom雑談ルームへの接続' : 'Zoom自習室への接続（背景ぼかし・マイクミュート強制）'}
+            </div>
+            {isChatRoom ? (
+              <p>・通話が終わったら、この画面の「雑談部屋を退室する」ボタンを押して退出してください。</p>
+            ) : (
+              <>
+                <p>・プライバシー保護のため<strong>「背景をぼかす」</strong>を必ずONにし、手元または肩上のみ映してください。</p>
+                <p>・入室後はマイクを<strong>必ずミュート（強制）</strong>にして自習を進めてください。</p>
+                <p className="text-amber-300 font-bold">
+                  ※Zoomを閉じた時点・退室しただけでは学習時間は記録されません。必ずこの画面で「③ 退室時の振り返り」を完了した時点で記録されます。
+                </p>
+              </>
+            )}
           </div>
-          {isChatRoom ? (
-            <p>・通話が終わったら、この画面の「雑談部屋を退室する」ボタンを押して退出してください。</p>
-          ) : (
-            <>
-              <p>・Zoom入室時は必ず<strong>「背景をぼかす」</strong>をONにし、手元または肩上のみ映してください。</p>
-              <p>・開始時の挨拶後はマイクを<strong>ミュート</strong>にして自習を進めてください。</p>
-              <p className="text-amber-300 font-bold">
-                ※Zoomを閉じた時点・退室しただけでは学習時間は記録されません。必ずこの画面で「③ 退室時の振り返り」を完了した時点で記録されます。
-              </p>
-            </>
-          )}
+
+          <div className="shrink-0">
+            {!hasEntered ? (
+              <span className="inline-block text-xs font-bold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-4 py-2.5 rounded-xl whitespace-nowrap">
+                🔒 目標宣言後にZoomリンクが開放されます
+              </span>
+            ) : !isZoomUnlocked ? (
+              <button
+                type="button"
+                disabled
+                className="px-4 py-3 bg-slate-800 border border-slate-600 text-slate-400 font-bold rounded-xl text-xs whitespace-nowrap cursor-not-allowed"
+              >
+                🔒 下の2項目にチェックでZoom開放
+              </button>
+            ) : room.zoomUrl ? (
+              <a
+                href={room.zoomUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-block px-5 py-3 bg-blue-600 hover:bg-blue-500 font-bold rounded-xl text-sm whitespace-nowrap shadow"
+              >
+                🔗 {isChatRoom ? 'Zoom雑談ルームを開く（別タブ）' : 'Zoom自習室を開く（別タブ）'}
+              </a>
+            ) : (
+              <span className="text-xs text-amber-300 bg-amber-500/10 px-3 py-2 rounded-lg">
+                ※環境変数 NEXT_PUBLIC_ZOOM_DEFAULT_URL にZoom URLを登録すると表示されます
+              </span>
+            )}
+          </div>
         </div>
 
-        {!hasEntered ? (
-          <span className="text-xs font-bold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-4 py-2.5 rounded-xl whitespace-nowrap">
-            🔒 目標宣言後にZoomリンクが開放されます
-          </span>
-        ) : room.zoomUrl ? (
-          <a
-            href={room.zoomUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="px-5 py-3 bg-blue-600 hover:bg-blue-500 font-bold rounded-xl text-sm whitespace-nowrap shadow"
-          >
-            🔗 {isChatRoom ? 'Zoom雑談ルームを開く（別タブ）' : 'Zoom自習室を開く（別タブ）'}
-          </a>
-        ) : (
-          <span className="text-xs text-amber-300 bg-amber-500/10 px-3 py-2 rounded-lg">
-            ※環境変数 NEXT_PUBLIC_ZOOM_DEFAULT_URL にZoom URLを登録すると表示されます
-          </span>
+        {/* 自習室入室後の必須チェックボックス（ぼかし＆ミュート強制） */}
+        {!isChatRoom && hasEntered && (
+          <div className="pt-2.5 border-t border-blue-500/30 flex flex-col sm:flex-row gap-3 sm:gap-6 text-xs">
+            <label className="flex items-center gap-2 cursor-pointer select-none text-slate-100 font-bold">
+              <input
+                type="checkbox"
+                checked={blurConfirmed}
+                onChange={(e) => setBlurConfirmed(e.target.checked)}
+                className="w-4 h-4 accent-blue-500 rounded"
+              />
+              <span>Zoomの「背景をぼかす」を必ずONにします（必須）</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer select-none text-slate-100 font-bold">
+              <input
+                type="checkbox"
+                checked={muteConfirmed}
+                onChange={(e) => setMuteConfirmed(e.target.checked)}
+                className="w-4 h-4 accent-blue-500 rounded"
+              />
+              <span>Zoomのマイクを必ずミュートにします（必須）</span>
+            </label>
+          </div>
         )}
       </div>
 
@@ -422,8 +460,8 @@ export default function StudyRoomSession({
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-[11px] text-slate-400">
-                    <span>{isChatRoom ? '☕ 雑談ルーム参加中' : '🔒 カメラぼかし推奨'}</span>
-                    {!isChatRoom && <span>{m.isMuted ? '🔇 ミュート中' : '🎙️ 宣言待ち'}</span>}
+                    <span>{isChatRoom ? '☕ 雑談ルーム参加中' : '🔒 背景ぼかし必須'}</span>
+                    {!isChatRoom && <span className="text-emerald-400 font-bold">🔇 ミュート強制中</span>}
                   </div>
                   <div className="grid grid-cols-2 gap-1 text-slate-300 bg-slate-900/70 p-2 rounded">
                     <div>科目：<strong className="text-blue-300">{m.studySubject}</strong></div>
