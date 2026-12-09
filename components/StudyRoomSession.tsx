@@ -97,6 +97,14 @@ export default function StudyRoomSession({
     return () => clearInterval(interval);
   }, [goalDeclared, room.id]);
 
+  // <video> マウント後に確実にストリームを紐づける
+  useEffect(() => {
+    if (cameraReady && localVideoRef.current && blurredStreamRef.current) {
+      localVideoRef.current.srcObject = blurredStreamRef.current;
+      localVideoRef.current.play().catch(() => {});
+    }
+  }, [cameraReady, members]);
+
   // カメラ起動（画面全体ぼかし加工済みストリーム生成）＆ WebRTC 接続
   useEffect(() => {
     if (!goalDeclared) return;
@@ -104,9 +112,14 @@ export default function StudyRoomSession({
     let stopped = false;
     let animFrameId: number | null = null;
     let channel: any = null;
+    let hiddenSourceVideo: HTMLVideoElement | null = null;
 
     const initMediaAndRtc = async () => {
       try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error('お使いのブラウザはカメラ機能に対応していません');
+        }
+
         // 自習部屋は audio: false でマイク権限自体を取得せず完全ミュート強制
         const rawStream = await navigator.mediaDevices.getUserMedia({
           video: { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: 'user' },
@@ -118,12 +131,27 @@ export default function StudyRoomSession({
         }
         rawStreamRef.current = rawStream;
 
-        // 画面全体にぼかしをかけるオフスクリーンCanvasを作成（生映像は外部へ送信しない）
+        // DOM上に極小透明配置してiOS/Safariでも映像フレーム停止を防ぐ
         const sourceVideo = document.createElement('video');
         sourceVideo.srcObject = rawStream;
         sourceVideo.muted = true;
         sourceVideo.playsInline = true;
+        sourceVideo.setAttribute('playsinline', 'true');
+        sourceVideo.style.position = 'fixed';
+        sourceVideo.style.width = '1px';
+        sourceVideo.style.height = '1px';
+        sourceVideo.style.opacity = '0';
+        sourceVideo.style.pointerEvents = 'none';
+        document.body.appendChild(sourceVideo);
+        hiddenSourceVideo = sourceVideo;
+
         await sourceVideo.play();
+
+        // 縮小バッファ＋拡大描画で全ブラウザ（Safari含む）に強い全体ぼかしを適用
+        const tinyCanvas = document.createElement('canvas');
+        tinyCanvas.width = 24;
+        tinyCanvas.height = 14;
+        const tinyCtx = tinyCanvas.getContext('2d');
 
         const canvas = document.createElement('canvas');
         canvas.width = 480;
@@ -132,11 +160,14 @@ export default function StudyRoomSession({
 
         const renderBlurredFrame = () => {
           if (stopped) return;
-          if (ctx && sourceVideo.readyState >= 2) {
+          if (ctx && tinyCtx && sourceVideo.readyState >= 2) {
+            tinyCtx.drawImage(sourceVideo, 0, 0, tinyCanvas.width, tinyCanvas.height);
             ctx.save();
-            ctx.filter = 'blur(18px)';
-            // ぼかし端の黒枠を防ぐため少し拡大して描画
-            ctx.drawImage(sourceVideo, -24, -14, canvas.width + 48, canvas.height + 28);
+            ctx.imageSmoothingEnabled = true;
+            if ('filter' in ctx) {
+              ctx.filter = 'blur(12px)';
+            }
+            ctx.drawImage(tinyCanvas, -20, -12, canvas.width + 40, canvas.height + 24);
             ctx.restore();
           }
           animFrameId = requestAnimationFrame(renderBlurredFrame);
@@ -153,12 +184,17 @@ export default function StudyRoomSession({
 
         if (localVideoRef.current) {
           localVideoRef.current.srcObject = processedStream;
+          localVideoRef.current.play().catch(() => {});
         }
         setCameraReady(true);
         setCameraError('');
-      } catch {
+      } catch (err: any) {
         setCameraReady(false);
-        setCameraError('カメラ未接続または許可オフのため、アイコン表示で参加中です');
+        setCameraError(
+          err?.name === 'NotAllowedError'
+            ? 'ブラウザのカメラ許可がブロックされています。アドレスバー左側の鍵・カメラアイコンからカメラを「許可」にして再読み込みしてください。'
+            : 'カメラが見つからないか他アプリで使用中のため、アイコン表示で参加中です。'
+        );
       }
 
       // Supabase Realtime 経由で同室メンバーと WebRTC 接続
@@ -271,6 +307,9 @@ export default function StudyRoomSession({
     return () => {
       stopped = true;
       if (animFrameId) cancelAnimationFrame(animFrameId);
+      if (hiddenSourceVideo && hiddenSourceVideo.parentNode) {
+        hiddenSourceVideo.parentNode.removeChild(hiddenSourceVideo);
+      }
       rawStreamRef.current?.getTracks().forEach((t) => t.stop());
       blurredStreamRef.current?.getTracks().forEach((t) => t.stop());
       Object.values(peersRef.current).forEach((pc) => pc.close());
@@ -362,7 +401,6 @@ export default function StudyRoomSession({
   };
 
   const visibleMembers = members.filter((m) => !blockedUserIds.includes(m.userId));
-  // 常に3枠表示するための配列（空き枠は空席表示）
   const slots: (RoomMember | null)[] = [
     visibleMembers[0] || null,
     visibleMembers[1] || null,
@@ -540,7 +578,7 @@ export default function StudyRoomSession({
               </div>
 
               {cameraError && (
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs font-bold text-amber-900">
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs font-bold text-amber-900">
                   ※ {cameraError}
                 </div>
               )}
@@ -578,20 +616,23 @@ export default function StudyRoomSession({
                       {/* 埋め込み映像エリア（画面全体常時ぼかし） */}
                       <div className="relative h-44 bg-slate-900 rounded-xl overflow-hidden flex items-center justify-center">
                         {isMe ? (
-                          cameraReady ? (
+                          <>
                             <video
                               ref={localVideoRef}
                               autoPlay
                               playsInline
                               muted
-                              className="w-full h-full object-cover blur-md scale-110"
+                              className={`w-full h-full object-cover blur-md scale-110 ${
+                                cameraReady ? 'block' : 'hidden'
+                              }`}
                             />
-                          ) : (
-                            <div className="text-center text-slate-300 px-3">
-                              <div className="text-3xl mb-1">📚</div>
-                              <div className="text-xs font-bold">カメラ待機中（自習中）</div>
-                            </div>
-                          )
+                            {!cameraReady && (
+                              <div className="text-center text-slate-300 px-3">
+                                <div className="text-3xl mb-1">📚</div>
+                                <div className="text-xs font-bold">カメラ起動中（自習中）</div>
+                              </div>
+                            )}
+                          </>
                         ) : remoteStream ? (
                           <video
                             autoPlay
@@ -600,6 +641,7 @@ export default function StudyRoomSession({
                             ref={(el) => {
                               if (el && el.srcObject !== remoteStream) {
                                 el.srcObject = remoteStream;
+                                el.play().catch(() => {});
                               }
                             }}
                             className="w-full h-full object-cover blur-md scale-110"
