@@ -332,12 +332,12 @@ export default function StudyRoomSession({
         ? `${window.location.origin}/?room=${encodeURIComponent(room.id)}`
         : 'https://tax-study-room.vercel.app';
 
-    const goalLine = goalText.trim() ? `\n目標：「${goalText.trim()}」` : '';
     const tweetText =
-      `【${room.subject} オンライン自習室】現在${currentCount}名で自習中！あと${remainingSeats}名募集しています📚` +
-      goalLine +
-      `\n\nカメラ全体ぼかし＆自動ミュートで集中できます。一緒に電卓叩きませんか？👇\n` +
-      `${siteUrl}\n#税理士試験 #${room.subject} #オンライン自習室`;
+      `【税理士受験ラボ】${room.subject}\n` +
+      `一緒にオンライン自習室で頑張る仲間募集中！（現在${currentCount}名／あと${remainingSeats}名募集📚）\n\n` +
+      `カメラ全体ぼかし＆自動ミュートで集中できます。一緒に電卓叩きませんか？👇\n` +
+      `${siteUrl}\n` +
+      `#税理士試験 #${room.subject} #オンライン自習室`;
 
     const intentUrl = `https://x.com/intent/tweet?text=${encodeURIComponent(tweetText)}`;
     window.open(intentUrl, '_blank', 'noopener,noreferrer');
