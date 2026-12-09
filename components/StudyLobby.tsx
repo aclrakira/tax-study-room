@@ -552,28 +552,29 @@ export default function StudyLobby({
             )}
           </div>
 
-          <button
-            type="button"
-            onMouseEnter={() => setShowMatchHelp(true)}
-            onMouseLeave={() => setShowMatchHelp(false)}
-            onClick={() => setShowMatchHelp(!showMatchHelp)}
-            className="w-7 h-7 rounded-full bg-white hover:bg-blue-600 hover:text-white border border-blue-300 text-blue-700 font-extrabold text-xs flex items-center justify-center shrink-0 transition cursor-help"
-            aria-label="毎時00分スタート制の解説"
-          >
-            ？
-          </button>
+          <div className="relative inline-block shrink-0">
+            <button
+              type="button"
+              onMouseEnter={() => setShowMatchHelp(true)}
+              onMouseLeave={() => setShowMatchHelp(false)}
+              onClick={() => setShowMatchHelp(!showMatchHelp)}
+              className="w-7 h-7 rounded-full bg-white hover:bg-blue-600 hover:text-white border border-blue-300 text-blue-700 font-extrabold text-xs flex items-center justify-center transition cursor-help"
+              aria-label="毎時00分スタート制の解説"
+            >
+              ？
+            </button>
+            {showMatchHelp && (
+              <div className="pointer-events-none absolute right-0 top-full mt-2 w-64 sm:w-72 p-3 rounded-xl bg-white border-2 border-blue-300 shadow-xl text-xs text-slate-800 space-y-1 leading-relaxed z-30">
+                <div className="font-extrabold text-blue-800">💡 毎時00分スタート・事前予約制の仕組み</div>
+                <p>・時間帯や曜日に関わらず、<strong>毎時00分ちょうどに一斉スタートし、50分間の自習</strong>を行います（遅刻入室は05分まで）。</p>
+                <p>・事前予約すると待機室へ入室して目標宣言を入力でき、00分になると同時に映像自習が始まります。</p>
+                <p>・同科目優先で2〜3人1組に自動振り分け（4人集まった場合は2人×2に自動分割され、1人ぼっちになりません）。</p>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="p-6 sm:p-7 space-y-5">
-          {showMatchHelp && (
-            <div className="p-4 rounded-xl bg-blue-50 border border-blue-300 text-xs sm:text-sm text-slate-800 space-y-1.5 leading-relaxed">
-              <div className="font-extrabold text-blue-800">💡 毎時00分スタート・事前予約制の仕組み</div>
-              <p>・時間帯や曜日に関わらず、<strong>毎時00分ちょうどに一斉スタートし、50分間の自習</strong>を行います（遅刻入室は05分まで）。</p>
-              <p>・事前予約すると待機室へ入室して目標宣言を入力でき、00分になると同時に映像自習が始まります。</p>
-              <p>・同科目優先で2〜3人1組に自動振り分け（4人集まった場合は2人×2に自動分割され、1人ぼっちになりません）。</p>
-            </div>
-          )}
-
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
             <div className="lg:col-span-7 space-y-3">
               <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
@@ -683,25 +684,26 @@ export default function StudyLobby({
             <h3 className="font-extrabold text-base text-slate-900">
               🗓️ 自習室の開催スケジュール（毎時00分〜50分）
             </h3>
-            <button
-              type="button"
-              onMouseEnter={() => setShowScheduleHelp(true)}
-              onMouseLeave={() => setShowScheduleHelp(false)}
-              onClick={() => setShowScheduleHelp(!showScheduleHelp)}
-              className="w-7 h-7 rounded-full bg-white hover:bg-amber-500 hover:text-white border border-amber-300 text-amber-700 font-extrabold text-xs flex items-center justify-center shrink-0 cursor-help"
-              aria-label="開催スケジュールの解説"
-            >
-              ？
-            </button>
+            <div className="relative inline-block shrink-0">
+              <button
+                type="button"
+                onMouseEnter={() => setShowScheduleHelp(true)}
+                onMouseLeave={() => setShowScheduleHelp(false)}
+                onClick={() => setShowScheduleHelp(!showScheduleHelp)}
+                className="w-7 h-7 rounded-full bg-white hover:bg-amber-500 hover:text-white border border-amber-300 text-amber-700 font-extrabold text-xs flex items-center justify-center cursor-help"
+                aria-label="開催スケジュールの解説"
+              >
+                ？
+              </button>
+              {showScheduleHelp && (
+                <div className="pointer-events-none absolute right-0 top-full mt-2 w-64 sm:w-72 p-3 rounded-xl bg-white border-2 border-amber-300 shadow-xl text-xs text-slate-800 leading-relaxed z-30">
+                  平日・休日を問わず、どの時間帯でも毎時00分から50分間の自習室が開催されています。
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="p-6 space-y-4">
-            {showScheduleHelp && (
-              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-slate-800">
-                平日・休日を問わず、どの時間帯でも毎時00分から50分間の自習室が開催されています。
-              </div>
-            )}
-
             <div className="bg-amber-50 border-2 border-amber-300 rounded-xl p-4">
               <div className="font-extrabold text-sm text-amber-950">
                 ⏰ どの時間帯でも「毎時00分〜50分」の50分間自習を開催しています
@@ -726,24 +728,26 @@ export default function StudyLobby({
               <h3 className="font-extrabold text-base text-slate-900">
                 ☕ 休憩タイム限定・雑談部屋
               </h3>
-              <button
-                type="button"
-                onMouseEnter={() => setShowChatHelp(true)}
-                onMouseLeave={() => setShowChatHelp(false)}
-                onClick={() => setShowChatHelp(!showChatHelp)}
-                className="w-7 h-7 rounded-full bg-white hover:bg-emerald-600 hover:text-white border border-emerald-300 text-emerald-700 font-extrabold text-xs flex items-center justify-center shrink-0 cursor-help"
-                aria-label="雑談部屋の解説"
-              >
-                ？
-              </button>
+              <div className="relative inline-block shrink-0">
+                <button
+                  type="button"
+                  onMouseEnter={() => setShowChatHelp(true)}
+                  onMouseLeave={() => setShowChatHelp(false)}
+                  onClick={() => setShowChatHelp(!showChatHelp)}
+                  className="w-7 h-7 rounded-full bg-white hover:bg-emerald-600 hover:text-white border border-emerald-300 text-emerald-700 font-extrabold text-xs flex items-center justify-center cursor-help"
+                  aria-label="雑談部屋の解説"
+                >
+                  ？
+                </button>
+                {showChatHelp && (
+                  <div className="pointer-events-none absolute right-0 top-full mt-2 w-64 sm:w-72 p-3 rounded-xl bg-white border-2 border-emerald-300 shadow-xl text-xs text-slate-800 leading-relaxed z-30">
+                    自習時間中の利用者分散を防ぐため、雑談部屋は毎時50分〜00分の10分間休憩タイム限定で開放されます。目標宣言や振り返りなしで息抜きできます。
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="p-6 space-y-3">
-              {showChatHelp && (
-                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-slate-800">
-                  自習時間中の利用者分散を防ぐため、雑談部屋は毎時50分〜00分の10分間休憩タイム限定で開放されます。目標宣言や振り返りなしで息抜きできます。
-                </div>
-              )}
               <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
                 自習時間中の分散を防ぐため、雑談部屋は<strong>毎時50分〜00分の10分間休憩タイム限定</strong>で開放されます（マイク会話可・目標宣言不要）。
               </p>
