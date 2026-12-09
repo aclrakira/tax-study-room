@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { ActiveRoom } from './StudyLobby';
 
@@ -21,6 +21,13 @@ interface Props {
   onBlockUser: (targetUserId: string, isReport?: boolean) => void;
 }
 
+interface RoomMember {
+  userId: string;
+  displayName: string;
+  studySubject: string;
+  goalText?: string;
+}
+
 export default function StudyRoomSession({
   room,
   currentUser,
@@ -32,14 +39,27 @@ export default function StudyRoomSession({
   const isChatRoom = room.mode === 'CHAT';
   const [goalText, setGoalText] = useState('');
   const [goalDeclared, setGoalDeclared] = useState(isChatRoom);
-  const [blurChecked, setBlurChecked] = useState(false);
-  const [muteChecked, setMuteChecked] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [showReflectionModal, setShowReflectionModal] = useState(false);
   const [reflectionText, setReflectionText] = useState('');
   const [achievementRate, setAchievementRate] = useState(100);
   const [showHelp, setShowHelp] = useState(false);
 
+  // カメラ・音声状態
+  const [cameraReady, setCameraReady] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+  const [micEnabled, setMicEnabled] = useState(isChatRoom);
+
+  // リアルタイム参加者リスト
+  const [members, setMembers] = useState<RoomMember[]>(room.members);
+  const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
+
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const blurredStreamRef = useRef<MediaStream | null>(null);
+  const rawStreamRef = useRef<MediaStream | null>(null);
+  const peersRef = useRef<Record<string, RTCPeerConnection>>({});
+
+  // 経過時間タイマー
   useEffect(() => {
     if (!goalDeclared) return;
     const timer = setInterval(() => {
@@ -47,6 +67,227 @@ export default function StudyRoomSession({
     }, 1000);
     return () => clearInterval(timer);
   }, [goalDeclared]);
+
+  // 参加者の最新状態を定期的に同期
+  useEffect(() => {
+    if (!goalDeclared) return;
+    const fetchMembers = async () => {
+      try {
+        const { data } = await supabase
+          .from('room_participants')
+          .select('user_id, display_name, study_subject, goal_declaration')
+          .eq('room_id', room.id)
+          .eq('is_active', true);
+
+        if (data && data.length > 0) {
+          setMembers(
+            data.map((p: any) => ({
+              userId: p.user_id,
+              displayName: p.display_name,
+              studySubject: p.study_subject,
+              goalText: p.goal_declaration || undefined,
+            }))
+          );
+        }
+      } catch {}
+    };
+
+    fetchMembers();
+    const interval = setInterval(fetchMembers, 5000);
+    return () => clearInterval(interval);
+  }, [goalDeclared, room.id]);
+
+  // カメラ起動（画面全体ぼかし加工済みストリーム生成）＆ WebRTC 接続
+  useEffect(() => {
+    if (!goalDeclared) return;
+
+    let stopped = false;
+    let animFrameId: number | null = null;
+    let channel: any = null;
+
+    const initMediaAndRtc = async () => {
+      try {
+        // 自習部屋は audio: false でマイク権限自体を取得せず完全ミュート強制
+        const rawStream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: 'user' },
+          audio: isChatRoom,
+        });
+        if (stopped) {
+          rawStream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        rawStreamRef.current = rawStream;
+
+        // 画面全体にぼかしをかけるオフスクリーンCanvasを作成（生映像は外部へ送信しない）
+        const sourceVideo = document.createElement('video');
+        sourceVideo.srcObject = rawStream;
+        sourceVideo.muted = true;
+        sourceVideo.playsInline = true;
+        await sourceVideo.play();
+
+        const canvas = document.createElement('canvas');
+        canvas.width = 480;
+        canvas.height = 270;
+        const ctx = canvas.getContext('2d');
+
+        const renderBlurredFrame = () => {
+          if (stopped) return;
+          if (ctx && sourceVideo.readyState >= 2) {
+            ctx.save();
+            ctx.filter = 'blur(18px)';
+            // ぼかし端の黒枠を防ぐため少し拡大して描画
+            ctx.drawImage(sourceVideo, -24, -14, canvas.width + 48, canvas.height + 28);
+            ctx.restore();
+          }
+          animFrameId = requestAnimationFrame(renderBlurredFrame);
+        };
+        renderBlurredFrame();
+
+        const processedStream = canvas.captureStream(15);
+        if (isChatRoom) {
+          rawStream.getAudioTracks().forEach((track) => {
+            processedStream.addTrack(track);
+          });
+        }
+        blurredStreamRef.current = processedStream;
+
+        if (localVideoRef.current) {
+          localVideoRef.current.srcObject = processedStream;
+        }
+        setCameraReady(true);
+        setCameraError('');
+      } catch {
+        setCameraReady(false);
+        setCameraError('カメラ未接続または許可オフのため、アイコン表示で参加中です');
+      }
+
+      // Supabase Realtime 経由で同室メンバーと WebRTC 接続
+      channel = supabase.channel(`room-rtc-${room.id}`, {
+        config: { broadcast: { self: false } },
+      });
+
+      const createPeer = (targetUserId: string, initiator: boolean) => {
+        if (peersRef.current[targetUserId]) {
+          peersRef.current[targetUserId].close();
+        }
+        const pc = new RTCPeerConnection({
+          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+        });
+        peersRef.current[targetUserId] = pc;
+
+        if (blurredStreamRef.current) {
+          blurredStreamRef.current.getTracks().forEach((track) => {
+            pc.addTrack(track, blurredStreamRef.current!);
+          });
+        }
+
+        pc.ontrack = (event) => {
+          const [stream] = event.streams;
+          if (stream) {
+            setRemoteStreams((prev) => ({ ...prev, [targetUserId]: stream }));
+          }
+        };
+
+        pc.onicecandidate = (event) => {
+          if (event.candidate) {
+            channel.send({
+              type: 'broadcast',
+              event: 'signal',
+              payload: {
+                from: currentUser.userId,
+                to: targetUserId,
+                candidate: event.candidate,
+              },
+            });
+          }
+        };
+
+        if (initiator) {
+          pc.createOffer()
+            .then((offer) => pc.setLocalDescription(offer))
+            .then(() => {
+              channel.send({
+                type: 'broadcast',
+                event: 'signal',
+                payload: {
+                  from: currentUser.userId,
+                  to: targetUserId,
+                  sdp: pc.localDescription,
+                },
+              });
+            })
+            .catch(() => {});
+        }
+
+        return pc;
+      };
+
+      channel
+        .on('broadcast', { event: 'join' }, ({ payload }: any) => {
+          if (!payload?.userId || payload.userId === currentUser.userId) return;
+          createPeer(payload.userId, true);
+        })
+        .on('broadcast', { event: 'signal' }, async ({ payload }: any) => {
+          if (!payload || payload.to !== currentUser.userId) return;
+          const fromId = payload.from;
+          let pc = peersRef.current[fromId];
+          if (!pc) {
+            pc = createPeer(fromId, false);
+          }
+          try {
+            if (payload.sdp) {
+              await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+              if (payload.sdp.type === 'offer') {
+                const answer = await pc.createAnswer();
+                await pc.setLocalDescription(answer);
+                channel.send({
+                  type: 'broadcast',
+                  event: 'signal',
+                  payload: {
+                    from: currentUser.userId,
+                    to: fromId,
+                    sdp: pc.localDescription,
+                  },
+                });
+              }
+            } else if (payload.candidate) {
+              await pc.addIceCandidate(new RTCIceCandidate(payload.candidate));
+            }
+          } catch {}
+        })
+        .subscribe((status: string) => {
+          if (status === 'SUBSCRIBED') {
+            channel.send({
+              type: 'broadcast',
+              event: 'join',
+              payload: { userId: currentUser.userId },
+            });
+          }
+        });
+    };
+
+    initMediaAndRtc();
+
+    return () => {
+      stopped = true;
+      if (animFrameId) cancelAnimationFrame(animFrameId);
+      rawStreamRef.current?.getTracks().forEach((t) => t.stop());
+      blurredStreamRef.current?.getTracks().forEach((t) => t.stop());
+      Object.values(peersRef.current).forEach((pc) => pc.close());
+      peersRef.current = {};
+      if (channel) supabase.removeChannel(channel);
+    };
+  }, [goalDeclared, isChatRoom, room.id, currentUser.userId]);
+
+  // 雑談部屋のみ：マイクON/OFF切替
+  const toggleChatMic = () => {
+    if (!isChatRoom || !rawStreamRef.current) return;
+    const next = !micEnabled;
+    rawStreamRef.current.getAudioTracks().forEach((t) => {
+      t.enabled = next;
+    });
+    setMicEnabled(next);
+  };
 
   const formatTimer = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -120,15 +361,19 @@ export default function StudyRoomSession({
     onCancelEntry();
   };
 
-  const visibleMembers = room.members.filter(
-    (m) => !blockedUserIds.includes(m.userId)
-  );
+  const visibleMembers = members.filter((m) => !blockedUserIds.includes(m.userId));
+  // 常に3枠表示するための配列（空き枠は空席表示）
+  const slots: (RoomMember | null)[] = [
+    visibleMembers[0] || null,
+    visibleMembers[1] || null,
+    visibleMembers[2] || null,
+  ];
 
   const currentStep = showReflectionModal ? 3 : goalDeclared ? 2 : 1;
-  const canOpenZoom = isChatRoom || (blurChecked && muteChecked);
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="max-w-5xl mx-auto space-y-6">
+      {/* 自習部屋のみ：3段階ステップバー */}
       {!isChatRoom && (
         <div className="bg-white border-2 border-slate-300 rounded-2xl p-3 shadow-xs">
           <div className="grid grid-cols-3 gap-2 text-center text-xs font-extrabold">
@@ -148,7 +393,7 @@ export default function StudyRoomSession({
                   : 'bg-slate-100 text-slate-400 border-slate-200'
               }`}
             >
-              ② ZOOM自習中
+              ② 映像自習中（自動ぼかし・ミュート）
             </div>
             <div
               className={`py-2.5 px-2 rounded-xl border transition ${
@@ -163,6 +408,7 @@ export default function StudyRoomSession({
         </div>
       )}
 
+      {/* メインルーム枠 */}
       <div
         className={`bg-white border-2 rounded-2xl overflow-hidden shadow-md ${
           isChatRoom
@@ -211,22 +457,24 @@ export default function StudyRoomSession({
         <div className="p-6 sm:p-7 space-y-6">
           {showHelp && (
             <div className="p-4 rounded-xl bg-blue-50 border border-blue-300 text-xs text-slate-800 space-y-1">
-              <div className="font-extrabold text-blue-800">💡 ルーム内のルール</div>
-              <p>・手元や姿勢のみを映すぼかしカメラ＋マイクミュートでの参加が必須です。</p>
-              <p>・Zoomを閉じただけでは記録されません。「③ 退室時の振り返り」を完了した時点で初めて記録されます。</p>
+              <div className="font-extrabold text-blue-800">💡 サイト内ビデオ自習室の仕組み</div>
+              <p>・外部アプリは不要です。カメラ映像の<strong>画面全体（顔・手元・背景すべて）に強いぼかし</strong>が自動適用されます。</p>
+              <p>・自習室では<strong>マイクがシステム側で完全OFF</strong>に固定されます（雑談部屋のみ会話できます）。</p>
+              <p>・退室時は「③ 振り返りを入力して記録完了する」を押した時点で学習時間が自動加算されます。</p>
             </div>
           )}
 
+          {/* ステップ1：目標宣言枠（自習部屋のみ） */}
           {!isChatRoom && !goalDeclared ? (
             <form
               onSubmit={handleDeclareGoal}
               className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-6 space-y-4"
             >
               <div className="font-extrabold text-amber-950 text-base">
-                STEP 1：今回の自習目標を宣言してください
+                STEP 1：今回の自習目標を宣言して入室してください
               </div>
               <p className="text-xs text-amber-900 leading-relaxed">
-                目標を宣言するとルームメンバーに共有され、Zoom入室画面へ進めます。
+                目標を宣言するとカメラが起動し、画面全体ぼかし＋自動ミュートの状態で3人自習室に入室します。
               </p>
               <input
                 type="text"
@@ -241,7 +489,7 @@ export default function StudyRoomSession({
                   type="submit"
                   className="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow-sm"
                 >
-                  目標を宣言して次へ進む →
+                  目標を宣言して映像自習室へ入る →
                 </button>
                 <button
                   type="button"
@@ -253,130 +501,178 @@ export default function StudyRoomSession({
               </div>
             </form>
           ) : (
-            <div className="bg-slate-50 border-2 border-slate-300 rounded-2xl p-6 space-y-5">
-              {!isChatRoom && (
-                <div className="bg-white border-l-4 border-l-blue-600 border border-slate-200 rounded-r-xl p-3.5 text-sm">
-                  <span className="text-xs font-extrabold text-blue-600 block mb-0.5">
-                    あなたの目標宣言
+            /* ステップ2：ウェブサイト内埋め込み 3人1組ビデオグリッド */
+            <div className="space-y-6">
+              {/* ステータス・操作バー */}
+              <div className="bg-slate-50 border-2 border-slate-300 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold">
+                  <span className="px-3 py-1 rounded-full bg-slate-900 text-white">
+                    🔒 画面全体ぼかし強制ON
                   </span>
-                  <strong className="text-slate-900">{goalText}</strong>
+                  {isChatRoom ? (
+                    <button
+                      type="button"
+                      onClick={toggleChatMic}
+                      className={`px-3 py-1 rounded-full border transition ${
+                        micEnabled
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-rose-100 text-rose-700 border-rose-300'
+                      }`}
+                    >
+                      {micEnabled ? '🎙️ マイクON（クリックでミュート）' : '🔇 マイクミュート中'}
+                    </button>
+                  ) : (
+                    <span className="px-3 py-1 rounded-full bg-rose-100 text-rose-800 border border-rose-300">
+                      🔇 自習中につきマイク完全ミュート強制
+                    </span>
+                  )}
                 </div>
-              )}
-
-              {!isChatRoom && (
-                <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 space-y-2.5">
-                  <div className="text-xs font-extrabold text-amber-950">
-                    必須確認（2つにチェックを入れるとZoomボタンが有効になります）
-                  </div>
-                  <label className="flex items-center gap-2.5 text-xs sm:text-sm font-bold text-slate-800 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={blurChecked}
-                      onChange={(e) => setBlurChecked(e.target.checked)}
-                      className="w-4 h-4 accent-blue-600"
-                    />
-                    <span>① カメラの「背景ぼかし」をONにして手元・姿勢のみ映します</span>
-                  </label>
-                  <label className="flex items-center gap-2.5 text-xs sm:text-sm font-bold text-slate-800 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={muteChecked}
-                      onChange={(e) => setMuteChecked(e.target.checked)}
-                      className="w-4 h-4 accent-blue-600"
-                    />
-                    <span>② マイクを「ミュート」にして私語なしで集中します</span>
-                  </label>
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                {canOpenZoom ? (
-                  <a
-                    href={room.zoomUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow-md transition"
-                  >
-                    🎥 Zoom自習室を開く（別タブ）
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    disabled
-                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-slate-300 text-slate-500 font-extrabold text-sm cursor-not-allowed"
-                  >
-                    🔒 上記2点にチェックでZoom開放
-                  </button>
-                )}
 
                 <button
                   type="button"
                   onClick={handleFinishSession}
-                  className="px-5 py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-sm transition"
+                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs sm:text-sm shadow-sm transition"
                 >
-                  {isChatRoom ? '雑談ルームを退室する' : '✅ ③ 振り返りを入力して記録完了する'}
+                  {isChatRoom
+                    ? '雑談ルームを退室する'
+                    : '✅ ③ 振り返りを入力して記録完了する'}
                 </button>
+              </div>
+
+              {cameraError && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs font-bold text-amber-900">
+                  ※ {cameraError}
+                </div>
+              )}
+
+              {/* 3人座席ビデオグリッド */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {slots.map((member, idx) => {
+                  if (!member) {
+                    return (
+                      <div
+                        key={`empty-${idx}`}
+                        className="border-2 border-dashed border-slate-300 bg-slate-50 rounded-2xl p-4 flex flex-col justify-between min-h-[270px]"
+                      >
+                        <div className="h-44 rounded-xl bg-slate-200/70 flex flex-col items-center justify-center text-slate-500">
+                          <span className="text-2xl mb-1">🪑</span>
+                          <span className="text-xs font-extrabold">空席（入室待ち）</span>
+                        </div>
+                        <div className="text-center text-xs text-slate-400 font-bold py-2">
+                          他の受験生がマッチングするとここに映像が表示されます
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  const isMe = member.userId === currentUser.userId;
+                  const remoteStream = remoteStreams[member.userId];
+
+                  return (
+                    <div
+                      key={member.userId}
+                      className={`border-2 rounded-2xl p-4 bg-white shadow-sm flex flex-col justify-between space-y-3 ${
+                        isMe ? 'border-blue-500' : 'border-slate-300'
+                      }`}
+                    >
+                      {/* 埋め込み映像エリア（画面全体常時ぼかし） */}
+                      <div className="relative h-44 bg-slate-900 rounded-xl overflow-hidden flex items-center justify-center">
+                        {isMe ? (
+                          cameraReady ? (
+                            <video
+                              ref={localVideoRef}
+                              autoPlay
+                              playsInline
+                              muted
+                              className="w-full h-full object-cover blur-md scale-110"
+                            />
+                          ) : (
+                            <div className="text-center text-slate-300 px-3">
+                              <div className="text-3xl mb-1">📚</div>
+                              <div className="text-xs font-bold">カメラ待機中（自習中）</div>
+                            </div>
+                          )
+                        ) : remoteStream ? (
+                          <video
+                            autoPlay
+                            playsInline
+                            muted={!isChatRoom}
+                            ref={(el) => {
+                              if (el && el.srcObject !== remoteStream) {
+                                el.srcObject = remoteStream;
+                              }
+                            }}
+                            className="w-full h-full object-cover blur-md scale-110"
+                          />
+                        ) : (
+                          <div className="text-center text-slate-300 px-3">
+                            <div className="text-3xl mb-1">✍️</div>
+                            <div className="text-xs font-bold">接続中・集中学習中</div>
+                          </div>
+                        )}
+
+                        <span className="absolute top-2 left-2 text-[10px] font-extrabold bg-black/70 text-white px-2 py-0.5 rounded">
+                          🔒 全体ぼかしON
+                        </span>
+                        <span className="absolute top-2 right-2 text-[10px] font-extrabold bg-black/70 text-white px-2 py-0.5 rounded">
+                          {isChatRoom ? '🎙️ 会話可' : '🔇 ミュート'}
+                        </span>
+                      </div>
+
+                      {/* メンバー情報・目標宣言 */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-extrabold text-sm text-slate-900 truncate">
+                            {member.displayName}
+                          </span>
+                          {isMe && (
+                            <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-blue-600 text-white shrink-0">
+                              あなた
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs font-bold text-slate-500">
+                          科目: {member.studySubject}
+                        </div>
+                        {!isChatRoom && (
+                          <div className="text-xs bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800">
+                            <span className="text-[10px] font-extrabold text-blue-600 block">
+                              目標宣言：
+                            </span>
+                            {isMe ? goalText : member.goalText || '集中学習中'}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 他メンバーのみ：ブロック・通報 */}
+                      {!isMe && (
+                        <div className="pt-1 border-t border-slate-200 flex items-center justify-end gap-3 text-[11px] font-bold">
+                          <button
+                            type="button"
+                            onClick={() => onBlockUser(member.userId, false)}
+                            className="text-slate-500 hover:text-slate-900 underline"
+                          >
+                            ブロック
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onBlockUser(member.userId, true)}
+                            className="text-rose-600 hover:text-rose-800 underline"
+                          >
+                            通報してブロック
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
-
-          {/* 同席メンバー枠 */}
-          <div className="bg-slate-100 border border-slate-300 rounded-2xl p-5 space-y-3">
-            <h3 className="text-sm font-extrabold text-slate-900">
-              同席メンバー（{visibleMembers.length} / 3名）
-            </h3>
-            <div className="grid sm:grid-cols-3 gap-3">
-              {visibleMembers.map((member) => {
-                const isMe = member.userId === currentUser.userId;
-                return (
-                  <div
-                    key={member.userId}
-                    className={`border-2 rounded-xl p-4 space-y-2 bg-white shadow-2xs ${
-                      isMe ? 'border-blue-500' : 'border-slate-200'
-                    }`}
-                  >
-                    <div className="font-extrabold text-sm text-slate-900">
-                      {member.displayName}{' '}
-                      {isMe && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-800">
-                          あなた
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xs font-bold text-slate-500">
-                      科目: {member.studySubject}
-                    </div>
-                    {!isChatRoom && (
-                      <div className="text-xs bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800">
-                        {isMe ? goalText || '（目標宣言待ち）' : member.goalText || '集中学習中'}
-                      </div>
-                    )}
-                    {!isMe && (
-                      <div className="pt-1 flex items-center gap-3 text-[11px] font-bold">
-                        <button
-                          type="button"
-                          onClick={() => onBlockUser(member.userId, false)}
-                          className="text-slate-500 hover:text-slate-900 underline"
-                        >
-                          ブロック
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onBlockUser(member.userId, true)}
-                          className="text-rose-600 hover:text-rose-800 underline"
-                        >
-                          通報してブロック
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
         </div>
       </div>
 
+      {/* ステップ3：振り返りモーダル */}
       {showReflectionModal && !isChatRoom && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-30">
           <form
