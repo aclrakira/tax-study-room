@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { supabase } from '@/lib/supabaseClient';
 
 export interface ActiveRoom {
   id: string;
@@ -39,97 +40,193 @@ export default function StudyLobby({
   const [customZoomUrl, setCustomZoomUrl] = useState<string>('');
   const [showMatchHelp, setShowMatchHelp] = useState(false);
   const [showRoomsHelp, setShowRoomsHelp] = useState(false);
+  const [activeRooms, setActiveRooms] = useState<ActiveRoom[]>([]);
+  const [loadingRooms, setLoadingRooms] = useState(true);
+  const [joining, setJoining] = useState(false);
 
-  const sampleRooms: ActiveRoom[] = [
-    {
-      id: 'room-study-1',
-      title: `${userSubject} 集中自習ルーム A`,
-      subject: userSubject,
-      mode: 'STUDY',
-      durationMinutes: 60,
-      zoomUrl: DEFAULT_ZOOM_URL,
-      members: [
-        {
-          userId: 'peer-1',
-          displayName: 'サトウ（大原通信）',
-          studySubject: userSubject,
-          goalText: '総合計算問題集の個別論点を3題解き切る！',
-        },
-        {
-          userId: 'peer-2',
-          displayName: 'ヤマダ（社会人受験）',
-          studySubject: userSubject,
-          goalText: '理論サブノート2題の暗記と柱挙げ確認',
-        },
-      ],
-    },
-    {
-      id: 'room-chat-1',
-      title: '休憩・情報交換 雑談ルーム',
-      subject: '全科目共通',
-      mode: 'CHAT',
-      durationMinutes: 30,
-      zoomUrl: DEFAULT_ZOOM_URL,
-      members: [
-        {
-          userId: 'peer-3',
-          displayName: 'タカハシ（簿財組）',
-          studySubject: '簿財同時学習',
-        },
-      ],
-    },
-  ];
+  const fetchRealRooms = async () => {
+    setLoadingRooms(true);
+    try {
+      const { data: roomsData } = await supabase
+        .from('study_rooms')
+        .select('*')
+        .in('status', ['WAITING', 'ACTIVE'])
+        .order('created_at', { ascending: false });
 
-  const handleQuickMatch = () => {
-    const zoomUrl = customZoomUrl.trim() || DEFAULT_ZOOM_URL;
-    const filteredPeers =
-      selectedMode === 'STUDY'
-        ? [
-            {
-              userId: 'peer-1',
-              displayName: 'サトウ（大原通信）',
-              studySubject: userSubject,
-              goalText: '総合計算問題集の個別論点を3題解き切る！',
-            },
-            {
-              userId: 'peer-2',
-              displayName: 'ヤマダ（社会人受験）',
-              studySubject: userSubject,
-              goalText: '理論サブノート2題の暗記と柱挙げ確認',
-            },
-          ].filter((m) => !blockedUserIds.includes(m.userId))
-        : [
-            {
-              userId: 'peer-3',
-              displayName: 'タカハシ（簿財組）',
-              studySubject: '簿財同時学習',
-            },
-          ].filter((m) => !blockedUserIds.includes(m.userId));
+      if (!roomsData || roomsData.length === 0) {
+        setActiveRooms([]);
+        return;
+      }
 
-    onJoinRoom({
-      id: `room-${Date.now()}`,
-      title:
+      const roomIds = roomsData.map((r: any) => r.id);
+      const { data: participantsData } = await supabase
+        .from('room_participants')
+        .select('*')
+        .in('room_id', roomIds)
+        .eq('is_active', true);
+
+      const formatted: ActiveRoom[] = roomsData
+        .map((r: any) => {
+          const members = (participantsData || [])
+            .filter((p: any) => p.room_id === r.id)
+            .map((p: any) => ({
+              userId: p.user_id,
+              displayName: p.display_name,
+              studySubject: p.study_subject,
+              goalText: p.goal_declaration || undefined,
+            }));
+
+          const isChat = r.room_type === 'CHAT';
+          return {
+            id: r.id,
+            title: isChat
+              ? r.chat_theme || '受験生休憩・雑談ルーム'
+              : `${r.subject} 3人1組オンライン自習室`,
+            subject: r.subject || '全科目共通',
+            mode: (isChat ? 'CHAT' : 'STUDY') as 'STUDY' | 'CHAT',
+            durationMinutes: 60,
+            zoomUrl: r.zoom_url || DEFAULT_ZOOM_URL,
+            members,
+          };
+        })
+        .filter((room) => {
+          const hasBlocked = room.members.some((m) =>
+            blockedUserIds.includes(m.userId)
+          );
+          return !hasBlocked && room.members.length > 0 && room.members.length < 3;
+        });
+
+      setActiveRooms(formatted);
+    } catch {
+      setActiveRooms([]);
+    } finally {
+      setLoadingRooms(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchRealRooms();
+  }, [blockedUserIds]);
+
+  const handleCreateOrJoinMatch = async () => {
+    if (joining) return;
+    setJoining(true);
+    try {
+      const zoomUrl = customZoomUrl.trim() || DEFAULT_ZOOM_URL;
+
+      // 同じモード・空き枠のある既存ルームがあれば優先合流
+      const candidate = activeRooms.find(
+        (r) =>
+          r.mode === selectedMode &&
+          r.members.length < 3 &&
+          (selectedMode === 'CHAT' || r.subject === userSubject)
+      );
+
+      if (candidate) {
+        await handleJoinExistingRoom(candidate);
+        return;
+      }
+
+      // 新規ルームを作成
+      const roomTitle =
         selectedMode === 'STUDY'
           ? `${userSubject} 3人1組オンライン自習室`
-          : '受験生休憩・雑談ルーム',
-      subject: selectedMode === 'STUDY' ? userSubject : '全科目共通',
-      mode: selectedMode,
-      durationMinutes,
-      zoomUrl,
-      members: [
-        {
-          userId,
-          displayName: userName,
-          studySubject: userSubject,
-        },
-        ...filteredPeers,
-      ],
+          : '受験生休憩・雑談ルーム';
+
+      const { data: createdRoom, error } = await supabase
+        .from('study_rooms')
+        .insert({
+          room_type: selectedMode === 'CHAT' ? 'CHAT' : 'RANDOM',
+          subject: selectedMode === 'STUDY' ? userSubject : '全科目共通',
+          chat_theme: selectedMode === 'CHAT' ? roomTitle : null,
+          host_user_id: userId,
+          host_name: userName,
+          status: 'WAITING',
+          max_capacity: 3,
+          current_count: 1,
+          zoom_url: zoomUrl,
+        })
+        .select()
+        .single();
+
+      const roomId = createdRoom?.id || `room-${Date.now()}`;
+
+      if (!error && createdRoom) {
+        await supabase.from('room_participants').insert({
+          room_id: createdRoom.id,
+          user_id: userId,
+          display_name: userName,
+          study_subject: userSubject,
+          goal_declaration: '',
+          is_muted: false,
+          is_active: true,
+        });
+      }
+
+      onJoinRoom({
+        id: roomId,
+        title: roomTitle,
+        subject: selectedMode === 'STUDY' ? userSubject : '全科目共通',
+        mode: selectedMode,
+        durationMinutes,
+        zoomUrl,
+        members: [
+          {
+            userId,
+            displayName: userName,
+            studySubject: userSubject,
+          },
+        ],
+      });
+    } finally {
+      setJoining(false);
+    }
+  };
+
+  const handleJoinExistingRoom = async (room: ActiveRoom) => {
+    const alreadyIn = room.members.some((m) => m.userId === userId);
+    const nextMembers = alreadyIn
+      ? room.members
+      : [
+          ...room.members,
+          {
+            userId,
+            displayName: userName,
+            studySubject: userSubject,
+          },
+        ];
+
+    try {
+      if (!alreadyIn) {
+        await supabase.from('room_participants').insert({
+          room_id: room.id,
+          user_id: userId,
+          display_name: userName,
+          study_subject: userSubject,
+          goal_declaration: '',
+          is_muted: false,
+          is_active: true,
+        });
+
+        await supabase
+          .from('study_rooms')
+          .update({
+            current_count: nextMembers.length,
+            status: nextMembers.length >= 3 ? 'ACTIVE' : 'WAITING',
+          })
+          .eq('id', room.id);
+      }
+    } catch {}
+
+    onJoinRoom({
+      ...room,
+      members: nextMembers,
     });
   };
 
   return (
     <div className="max-w-4xl mx-auto space-y-8">
-      {/* 機能ブロック1：ルームマッチング作成枠（ブルーヘッダー） */}
+      {/* 機能ブロック1：ルームマッチング作成枠 */}
       <section className="bg-white border-2 border-blue-200 border-t-4 border-t-blue-600 rounded-2xl overflow-hidden shadow-md">
         <div className="bg-blue-50/90 border-b border-blue-200 px-6 py-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -244,21 +341,24 @@ export default function StudyLobby({
 
           <button
             type="button"
-            onClick={handleQuickMatch}
-            className={`w-full py-4 rounded-xl text-white font-extrabold text-base shadow-md transition ${
+            disabled={joining}
+            onClick={handleCreateOrJoinMatch}
+            className={`w-full py-4 rounded-xl text-white font-extrabold text-base shadow-md transition disabled:opacity-50 ${
               selectedMode === 'STUDY'
                 ? 'bg-blue-600 hover:bg-blue-700'
                 : 'bg-emerald-600 hover:bg-emerald-700'
             }`}
           >
-            {selectedMode === 'STUDY'
+            {joining
+              ? 'ルームを準備中...'
+              : selectedMode === 'STUDY'
               ? `「${userSubject}」の3人1組自習室へ入室する →`
               : '休憩・雑談ルームへ入室する →'}
           </button>
         </div>
       </section>
 
-      {/* 機能ブロック2：現在入室可能なルーム一覧（インディゴヘッダー） */}
+      {/* 機能ブロック2：現在入室可能なルーム一覧 */}
       <section className="bg-white border-2 border-indigo-200 border-t-4 border-t-indigo-600 rounded-2xl overflow-hidden shadow-md">
         <div className="bg-indigo-50/90 border-b border-indigo-200 px-6 py-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -269,100 +369,109 @@ export default function StudyLobby({
               現在入室可能なルーム一覧（空き枠参加）
             </h3>
           </div>
-          <button
-            type="button"
-            onMouseEnter={() => setShowRoomsHelp(true)}
-            onMouseLeave={() => setShowRoomsHelp(false)}
-            onClick={() => setShowRoomsHelp(!showRoomsHelp)}
-            className="w-7 h-7 rounded-full bg-white hover:bg-indigo-600 hover:text-white border border-indigo-300 text-indigo-700 font-extrabold text-xs flex items-center justify-center shrink-0 transition cursor-help"
-            aria-label="ルーム一覧の解説"
-          >
-            ？
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={fetchRealRooms}
+              className="text-xs font-bold px-2.5 py-1 rounded-lg bg-white border border-indigo-300 text-indigo-700 hover:bg-indigo-50"
+            >
+              ↻ 更新
+            </button>
+            <button
+              type="button"
+              onMouseEnter={() => setShowRoomsHelp(true)}
+              onMouseLeave={() => setShowRoomsHelp(false)}
+              onClick={() => setShowRoomsHelp(!showRoomsHelp)}
+              className="w-7 h-7 rounded-full bg-white hover:bg-indigo-600 hover:text-white border border-indigo-300 text-indigo-700 font-extrabold text-xs flex items-center justify-center shrink-0 transition cursor-help"
+              aria-label="ルーム一覧の解説"
+            >
+              ？
+            </button>
+          </div>
         </div>
 
         <div className="p-6 space-y-4">
           {showRoomsHelp && (
             <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-slate-800">
-              すでに他の受験生が待機・学習中のルームに途中参加できます。ブロック済みのユーザーがいる部屋は自動で除外されます。
+              他の登録ユーザーが待機・学習中のルームがある場合に一覧表示されます。ブロック済みのユーザーがいる部屋は自動で除外されます。
             </div>
           )}
 
-          <div className="grid md:grid-cols-2 gap-4">
-            {sampleRooms.map((room) => {
-              const visibleMembers = room.members.filter(
-                (m) => !blockedUserIds.includes(m.userId)
-              );
-              const isStudy = room.mode === 'STUDY';
-              return (
-                <div
-                  key={room.id}
-                  className={`border-2 rounded-xl p-4 flex flex-col justify-between gap-4 ${
-                    isStudy
-                      ? 'border-blue-200 bg-blue-50/40'
-                      : 'border-emerald-200 bg-emerald-50/40'
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <span
-                        className={`text-[11px] font-extrabold px-2.5 py-0.5 rounded-full text-white ${
-                          isStudy ? 'bg-blue-600' : 'bg-emerald-600'
-                        }`}
-                      >
-                        {isStudy ? '集中自習' : '雑談ルーム'}
-                      </span>
-                      <span className="text-xs font-extrabold text-slate-700 bg-white px-2.5 py-0.5 rounded-full border border-slate-200">
-                        定員 {visibleMembers.length} / 3名
-                      </span>
-                    </div>
-                    <div className="font-extrabold text-slate-900 text-sm mb-2.5">
-                      {room.title}
-                    </div>
-                    <div className="space-y-2">
-                      {visibleMembers.map((m) => (
-                        <div
-                          key={m.userId}
-                          className="text-xs bg-white border border-slate-200 rounded-lg p-2.5 text-slate-700 shadow-2xs"
-                        >
-                          <div className="font-bold text-slate-900">{m.displayName}</div>
-                          {m.goalText && (
-                            <div className="text-[11px] text-slate-600 mt-0.5">
-                              目標: {m.goalText}
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onJoinRoom({
-                        ...room,
-                        members: [
-                          ...visibleMembers,
-                          {
-                            userId,
-                            displayName: userName,
-                            studySubject: userSubject,
-                          },
-                        ],
-                      })
-                    }
-                    className={`w-full py-2.5 rounded-xl font-extrabold text-xs transition text-white shadow-2xs ${
+          {loadingRooms ? (
+            <div className="text-center py-8 text-xs font-bold text-slate-500">
+              ルーム状況を確認中...
+            </div>
+          ) : activeRooms.length === 0 ? (
+            <div className="text-center py-8 bg-slate-50 border border-slate-200 rounded-xl px-4">
+              <p className="text-sm font-bold text-slate-700">
+                現在待機中の公開ルームはありません
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                上の「STEP 1」から新しいルームを作成して入室すると、ここに表示されて他の受験生が合流できるようになります。
+              </p>
+            </div>
+          ) : (
+            <div className="grid md:grid-cols-2 gap-4">
+              {activeRooms.map((room) => {
+                const isStudy = room.mode === 'STUDY';
+                return (
+                  <div
+                    key={room.id}
+                    className={`border-2 rounded-xl p-4 flex flex-col justify-between gap-4 ${
                       isStudy
-                        ? 'bg-blue-600 hover:bg-blue-700'
-                        : 'bg-emerald-600 hover:bg-emerald-700'
+                        ? 'border-blue-200 bg-blue-50/40'
+                        : 'border-emerald-200 bg-emerald-50/40'
                     }`}
                   >
-                    このルームに参加する
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <span
+                          className={`text-[11px] font-extrabold px-2.5 py-0.5 rounded-full text-white ${
+                            isStudy ? 'bg-blue-600' : 'bg-emerald-600'
+                          }`}
+                        >
+                          {isStudy ? '集中自習' : '雑談ルーム'}
+                        </span>
+                        <span className="text-xs font-extrabold text-slate-700 bg-white px-2.5 py-0.5 rounded-full border border-slate-200">
+                          定員 {room.members.length} / 3名
+                        </span>
+                      </div>
+                      <div className="font-extrabold text-slate-900 text-sm mb-2.5">
+                        {room.title}
+                      </div>
+                      <div className="space-y-2">
+                        {room.members.map((m) => (
+                          <div
+                            key={m.userId}
+                            className="text-xs bg-white border border-slate-200 rounded-lg p-2.5 text-slate-700 shadow-2xs"
+                          >
+                            <div className="font-bold text-slate-900">{m.displayName}</div>
+                            {m.goalText && (
+                              <div className="text-[11px] text-slate-600 mt-0.5">
+                                目標: {m.goalText}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleJoinExistingRoom(room)}
+                      className={`w-full py-2.5 rounded-xl font-extrabold text-xs transition text-white shadow-2xs ${
+                        isStudy
+                          ? 'bg-blue-600 hover:bg-blue-700'
+                          : 'bg-emerald-600 hover:bg-emerald-700'
+                      }`}
+                    >
+                      このルームに参加する
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </section>
     </div>
