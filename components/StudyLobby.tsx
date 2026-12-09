@@ -533,19 +533,22 @@ export default function StudyLobby({
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
-      {/* 1段目：自習室関連セクション */}
+      {/* 1段目：自習室セクション */}
       <section className="bg-white border-2 border-blue-200 border-t-4 border-t-blue-600 rounded-2xl overflow-visible shadow-md">
         <div className="bg-blue-50/90 border-b border-blue-200 px-6 py-4 rounded-t-xl flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-extrabold px-2.5 py-0.5 rounded bg-blue-600 text-white">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-sm sm:text-base font-extrabold px-3.5 py-1 rounded-lg bg-blue-600 text-white shadow-2xs">
+              📚 自習室
+            </span>
+            <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-white border border-blue-200 text-blue-900">
               ⏰ 毎時00分スタート（50分間自習＋10分振り返り）
             </span>
             {schedule.isLateWindow ? (
-              <span className="text-xs font-extrabold px-2.5 py-0.5 rounded bg-emerald-600 text-white">
+              <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-emerald-600 text-white">
                 ⚡ 開催中・遅刻入室受付中（{lateLimitStr}まで）
               </span>
             ) : (
-              <span className="text-xs font-extrabold px-2.5 py-0.5 rounded bg-white border border-blue-300 text-blue-800">
+              <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-blue-100 text-blue-800">
                 📅 事前予約（エントリー）受付中
               </span>
             )}
@@ -677,12 +680,17 @@ export default function StudyLobby({
         </div>
       </section>
 
-      {/* 2段目：雑談部屋関連セクション */}
+      {/* 2段目：休憩＆雑談セクション */}
       <section className="bg-white border-2 border-emerald-200 border-t-4 border-t-emerald-600 rounded-2xl overflow-visible shadow-md">
-        <div className="bg-emerald-50/90 border-b border-emerald-200 px-6 py-4 rounded-t-xl flex items-center justify-between gap-2">
-          <h3 className="font-extrabold text-base sm:text-lg text-slate-900">
-            ☕ 休憩タイム限定・雑談部屋
-          </h3>
+        <div className="bg-emerald-50/90 border-b border-emerald-200 px-6 py-4 rounded-t-xl flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-sm sm:text-base font-extrabold px-3.5 py-1 rounded-lg bg-emerald-600 text-white shadow-2xs">
+              ☕ 休憩＆雑談
+            </span>
+            <h3 className="font-extrabold text-sm sm:text-base text-slate-900">
+              毎時50分〜00分の10分間休憩タイム限定ルーム
+            </h3>
+          </div>
           <div className="relative inline-block shrink-0">
             <button
               type="button"
@@ -690,7 +698,7 @@ export default function StudyLobby({
               onMouseLeave={() => setShowChatHelp(false)}
               onClick={() => setShowChatHelp(!showChatHelp)}
               className="w-7 h-7 rounded-full bg-white hover:bg-emerald-600 hover:text-white border border-emerald-300 text-emerald-700 font-extrabold text-xs flex items-center justify-center cursor-help"
-              aria-label="雑談部屋の解説"
+              aria-label="休憩＆雑談の解説"
             >
               ？
             </button>
@@ -715,7 +723,7 @@ export default function StudyLobby({
                 onClick={handleJoinBreakChat}
                 className="w-full sm:w-auto py-3.5 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-sm shadow-sm transition"
               >
-                ☕ 休憩雑談部屋に入る（〜{pad2(schedule.breakEnd.getHours())}:00まで）
+                ☕ 休憩＆雑談ルームに入る（〜{pad2(schedule.breakEnd.getHours())}:00まで）
               </button>
             ) : (
               <div className="w-full sm:w-auto py-3 px-5 bg-slate-100 border border-slate-300 rounded-xl text-center text-xs text-slate-500 font-extrabold">
