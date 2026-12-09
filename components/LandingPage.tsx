@@ -464,7 +464,7 @@ export default function LandingPage({
             <tbody className="divide-y divide-slate-200">
               <tr>
                 <th className="py-3 pr-4 text-slate-500 font-normal w-1/3 align-top">販売事業者名</th>
-                <td className="py-3 text-slate-800">【ここにお名前または屋号を記入】</td>
+                <td className="py-3 text-slate-800">【税理士受験ラボ】</td>
               </tr>
               <tr>
                 <th className="py-3 pr-4 text-slate-500 font-normal align-top">所在地</th>
@@ -476,7 +476,7 @@ export default function LandingPage({
               </tr>
               <tr>
                 <th className="py-3 pr-4 text-slate-500 font-normal align-top">メールアドレス</th>
-                <td className="py-3 text-slate-800">【お問い合わせ用メールアドレスを記入】</td>
+                <td className="py-3 text-slate-800">【shikakushutoku1205@gmail.com】</td>
               </tr>
               <tr>
                 <th className="py-3 pr-4 text-slate-500 font-normal align-top">販売価格</th>
