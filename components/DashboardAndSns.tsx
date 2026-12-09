@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { supabase } from '@/lib/supabaseClient';
 
 interface PostItem {
   id: string;
@@ -53,27 +54,46 @@ export default function DashboardAndSns({
   const [postText, setPostText] = useState('');
   const [showStatsHelp, setShowStatsHelp] = useState(false);
   const [showBoardHelp, setShowBoardHelp] = useState(false);
+  const [posts, setPosts] = useState<PostItem[]>([]);
+  const [loadingPosts, setLoadingPosts] = useState(true);
 
-  const [posts, setPosts] = useState<PostItem[]>([
-    {
-      id: 'init-1',
-      userId: 'peer-1',
-      userName: 'サトウ（大原通信）',
-      userTitle: '100時間突破の鉄人',
-      subject: userSubject,
-      content: '仕事終わりに60分1コマ完了！3人1組だとスマホを触らずに一気に解き切れるので助かります。',
-      createdAt: '2時間前',
-    },
-    {
-      id: 'init-2',
-      userId: 'peer-2',
-      userName: 'ヤマダ（社会人受験）',
-      userTitle: '10時間達成ルーキー',
-      subject: userSubject,
-      content: '理論の柱挙げがようやく定着してきました。明日も朝6時から1コマ入室します！',
-      createdAt: '5時間前',
-    },
-  ]);
+  const fetchPosts = async () => {
+    setLoadingPosts(true);
+    try {
+      const { data } = await supabase
+        .from('sns_posts')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(50);
+
+      const formatted: PostItem[] = (data || []).map((row: any) => ({
+        id: row.id,
+        userId: row.author_id,
+        userName: row.author_name,
+        userTitle: row.author_title || '受験生',
+        subject: row.subject_tag || '簿記論',
+        content: row.content,
+        createdAt: row.created_at
+          ? new Date(row.created_at).toLocaleString('ja-JP', {
+              month: 'numeric',
+              day: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+          : '',
+      }));
+
+      setPosts(formatted);
+    } catch {
+      setPosts([]);
+    } finally {
+      setLoadingPosts(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchPosts();
+  }, []);
 
   const targetHours = TARGET_HOURS_BY_SUBJECT[userSubject] || 800;
   const currentHours = Math.round((currentTotalMinutes / 60) * 10) / 10;
@@ -88,32 +108,65 @@ export default function DashboardAndSns({
     alert(`${total}分の学習時間を記録しました！`);
   };
 
-  const handleCreatePost = (e: React.FormEvent) => {
+  const handleCreatePost = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!postText.trim()) return;
-    const newPost: PostItem = {
-      id: `post-${Date.now()}`,
-      userId,
-      userName,
-      userTitle,
-      subject: userSubject,
-      content: postText.trim(),
-      createdAt: 'たった今',
-    };
-    setPosts((prev) => [newPost, ...prev]);
+    const text = postText.trim();
     setPostText('');
+
+    try {
+      const { data: inserted } = await supabase
+        .from('sns_posts')
+        .insert({
+          author_id: userId,
+          author_name: userName,
+          author_title: userTitle,
+          post_type: 'X_SHORT',
+          content: text,
+          subject_tag: userSubject,
+        })
+        .select()
+        .single();
+
+      const newPost: PostItem = {
+        id: inserted?.id || `post-${Date.now()}`,
+        userId,
+        userName,
+        userTitle,
+        subject: userSubject,
+        content: text,
+        createdAt: 'たった今',
+      };
+      setPosts((prev) => [newPost, ...prev]);
+    } catch {
+      setPosts((prev) => [
+        {
+          id: `post-${Date.now()}`,
+          userId,
+          userName,
+          userTitle,
+          subject: userSubject,
+          content: text,
+          createdAt: 'たった今',
+        },
+        ...prev,
+      ]);
+    }
   };
 
-  const handleDeletePost = (postId: string) => {
+  const handleDeletePost = async (postId: string) => {
     if (!window.confirm('この投稿を削除しますか？')) return;
     setPosts((prev) => prev.filter((p) => p.id !== postId));
+    try {
+      await supabase.from('sns_posts').delete().eq('id', postId).eq('author_id', userId);
+    } catch {}
   };
 
   const visiblePosts = posts.filter((p) => !blockedUserIds.includes(p.userId));
 
   return (
     <div className="max-w-5xl mx-auto space-y-8">
-      {/* 機能ブロック1：学習時間管理＆合格者平均比較（エメラルドグリーン帯） */}
+      {/* 機能ブロック1：学習時間管理＆合格者平均比較 */}
       <section className="bg-white border-2 border-emerald-200 border-t-4 border-t-emerald-600 rounded-2xl overflow-hidden shadow-md">
         <div className="bg-emerald-50/90 border-b border-emerald-200 px-6 py-4 flex items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -145,7 +198,6 @@ export default function DashboardAndSns({
             </div>
           )}
 
-          {/* 3つの数値カード（色分け） */}
           <div className="grid sm:grid-cols-3 gap-4">
             <div className="bg-blue-50 border-2 border-blue-200 rounded-2xl p-4">
               <div className="text-xs font-extrabold text-blue-700">あなたの累計学習時間</div>
@@ -176,7 +228,6 @@ export default function DashboardAndSns({
             </div>
           </div>
 
-          {/* 進捗バー */}
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
             <div className="flex justify-between text-xs font-extrabold text-slate-700">
               <span>合格目安ラインまでの進捗</span>
@@ -190,7 +241,6 @@ export default function DashboardAndSns({
             </div>
           </div>
 
-          {/* 手入力フォーム */}
           <form
             onSubmit={handleManualSubmit}
             className="bg-slate-100 border border-slate-300 rounded-xl p-4 flex flex-wrap items-end gap-3"
@@ -230,7 +280,7 @@ export default function DashboardAndSns({
         </div>
       </section>
 
-      {/* 機能ブロック2：受験生専用掲示板（インディゴ帯） */}
+      {/* 機能ブロック2：受験生専用掲示板 */}
       <section className="bg-white border-2 border-indigo-200 border-t-4 border-t-indigo-600 rounded-2xl overflow-hidden shadow-md">
         <div className="bg-indigo-50/90 border-b border-indigo-200 px-6 py-4 flex items-center justify-between gap-3">
           <div>
@@ -262,7 +312,6 @@ export default function DashboardAndSns({
             </div>
           )}
 
-          {/* 投稿入力エリア */}
           <form
             onSubmit={handleCreatePost}
             className="bg-slate-50 border border-slate-300 rounded-xl p-4 space-y-3"
@@ -284,58 +333,67 @@ export default function DashboardAndSns({
             </div>
           </form>
 
-          {/* 投稿タイムライン */}
-          <div className="space-y-3 pt-1">
-            {visiblePosts.map((post) => {
-              const isMine = post.userId === userId;
-              return (
-                <div
-                  key={post.id}
-                  className={`border-2 rounded-xl p-4 space-y-2 ${
-                    isMine
-                      ? 'border-indigo-200 bg-indigo-50/40'
-                      : 'border-slate-200 bg-slate-50/80'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="font-extrabold text-sm text-slate-900">
-                        {post.userName}
-                      </span>
-                      <span className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-blue-600 text-white">
-                        {post.subject}
-                      </span>
+          {loadingPosts ? (
+            <div className="text-center py-6 text-xs font-bold text-slate-500">
+              投稿を読み込み中...
+            </div>
+          ) : visiblePosts.length === 0 ? (
+            <div className="text-center py-8 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-500">
+              まだ投稿はありません。最初の学習記録を投稿してみましょう！
+            </div>
+          ) : (
+            <div className="space-y-3 pt-1">
+              {visiblePosts.map((post) => {
+                const isMine = post.userId === userId;
+                return (
+                  <div
+                    key={post.id}
+                    className={`border-2 rounded-xl p-4 space-y-2 ${
+                      isMine
+                        ? 'border-indigo-200 bg-indigo-50/40'
+                        : 'border-slate-200 bg-slate-50/80'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-extrabold text-sm text-slate-900">
+                          {post.userName}
+                        </span>
+                        <span className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-blue-600 text-white">
+                          {post.subject}
+                        </span>
+                      </div>
+                      <span className="text-xs font-medium text-slate-500">{post.createdAt}</span>
                     </div>
-                    <span className="text-xs font-medium text-slate-500">{post.createdAt}</span>
-                  </div>
 
-                  <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-wrap bg-white border border-slate-200 rounded-lg p-3">
-                    {post.content}
-                  </p>
+                    <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-wrap bg-white border border-slate-200 rounded-lg p-3">
+                      {post.content}
+                    </p>
 
-                  <div className="flex justify-end pt-0.5">
-                    {isMine ? (
-                      <button
-                        type="button"
-                        onClick={() => handleDeletePost(post.id)}
-                        className="text-xs font-extrabold text-rose-600 hover:text-rose-800 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg"
-                      >
-                        🗑️ 削除する
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => onBlockUser(post.userId)}
-                        className="text-xs text-slate-500 hover:text-slate-800 underline"
-                      >
-                        このユーザーを非表示（ブロック）
-                      </button>
-                    )}
+                    <div className="flex justify-end pt-0.5">
+                      {isMine ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePost(post.id)}
+                          className="text-xs font-extrabold text-rose-600 hover:text-rose-800 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg"
+                        >
+                          🗑️ 削除する
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onBlockUser(post.userId)}
+                          className="text-xs text-slate-500 hover:text-slate-800 underline"
+                        >
+                          このユーザーを非表示（ブロック）
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </section>
     </div>
