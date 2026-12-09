@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { supabase } from '@/lib/supabaseClient';
 import { ActiveRoom } from './StudyLobby';
 
 interface Props {
@@ -53,40 +54,81 @@ export default function StudyRoomSession({
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
-  const handleDeclareGoal = (e: React.FormEvent) => {
+  const leaveRoomInDb = async (reflection?: string, achieved?: boolean) => {
+    try {
+      await supabase
+        .from('room_participants')
+        .update({
+          is_active: false,
+          reflection_text: reflection || null,
+          achieved_goal: achieved ?? null,
+        })
+        .eq('room_id', room.id)
+        .eq('user_id', currentUser.userId);
+
+      const { data: remaining } = await supabase
+        .from('room_participants')
+        .select('id')
+        .eq('room_id', room.id)
+        .eq('is_active', true);
+
+      const count = (remaining || []).length;
+      await supabase
+        .from('study_rooms')
+        .update({
+          current_count: count,
+          status: count === 0 ? 'FINISHED' : 'WAITING',
+        })
+        .eq('id', room.id);
+    } catch {}
+  };
+
+  const handleDeclareGoal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!goalText.trim()) {
       alert('今回の自習で取り組む目標を入力してください。');
       return;
     }
+    try {
+      await supabase
+        .from('room_participants')
+        .update({ goal_declaration: goalText.trim() })
+        .eq('room_id', room.id)
+        .eq('user_id', currentUser.userId);
+    } catch {}
     setGoalDeclared(true);
   };
 
-  const handleFinishSession = () => {
+  const handleFinishSession = async () => {
     if (isChatRoom) {
+      await leaveRoomInDb();
       onCompleteAndRecord(0);
       return;
     }
     setShowReflectionModal(true);
   };
 
-  const handleConfirmReflection = (e: React.FormEvent) => {
+  const handleConfirmReflection = async (e: React.FormEvent) => {
     e.preventDefault();
     const recordedMins = Math.max(1, Math.round(elapsedSeconds / 60) || room.durationMinutes);
+    await leaveRoomInDb(reflectionText.trim(), achievementRate >= 80);
     onCompleteAndRecord(recordedMins);
+  };
+
+  const handleCancel = async () => {
+    await leaveRoomInDb();
+    onCancelEntry();
   };
 
   const visibleMembers = room.members.filter(
     (m) => !blockedUserIds.includes(m.userId)
   );
 
-  // 現在のステップ判定（1: 目標宣言, 2: ZOOM自習中, 3: 退室時の振り返り）
   const currentStep = showReflectionModal ? 3 : goalDeclared ? 2 : 1;
   const canOpenZoom = isChatRoom || (blurChecked && muteChecked);
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
-      {/* 自習部屋のみ：3段階ステップバー（今いる場所だけ青く光る） */}
       {!isChatRoom && (
         <div className="bg-white border-2 border-slate-300 rounded-2xl p-3 shadow-xs">
           <div className="grid grid-cols-3 gap-2 text-center text-xs font-extrabold">
@@ -121,7 +163,6 @@ export default function StudyRoomSession({
         </div>
       )}
 
-      {/* メインルーム枠 */}
       <div
         className={`bg-white border-2 rounded-2xl overflow-hidden shadow-md ${
           isChatRoom
@@ -176,7 +217,6 @@ export default function StudyRoomSession({
             </div>
           )}
 
-          {/* ステップ1：目標宣言枠（アンバー色分け） */}
           {!isChatRoom && !goalDeclared ? (
             <form
               onSubmit={handleDeclareGoal}
@@ -205,7 +245,7 @@ export default function StudyRoomSession({
                 </button>
                 <button
                   type="button"
-                  onClick={onCancelEntry}
+                  onClick={handleCancel}
                   className="px-4 py-3 rounded-xl bg-white border border-slate-300 text-slate-700 font-bold text-xs"
                 >
                   ロビーへ戻る
@@ -213,7 +253,6 @@ export default function StudyRoomSession({
               </div>
             </form>
           ) : (
-            /* ステップ2：ZOOM入室・退室操作枠 */
             <div className="bg-slate-50 border-2 border-slate-300 rounded-2xl p-6 space-y-5">
               {!isChatRoom && (
                 <div className="bg-white border-l-4 border-l-blue-600 border border-slate-200 rounded-r-xl p-3.5 text-sm">
@@ -338,7 +377,6 @@ export default function StudyRoomSession({
         </div>
       </div>
 
-      {/* ステップ3：振り返りモーダル */}
       {showReflectionModal && !isChatRoom && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-30">
           <form
