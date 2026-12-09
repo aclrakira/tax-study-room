@@ -26,8 +26,6 @@ interface Props {
   onJoinRoom: (room: ActiveRoom) => void;
 }
 
-const DEFAULT_ZOOM_URL = process.env.NEXT_PUBLIC_DEFAULT_ZOOM_URL || 'https://zoom.us/';
-
 export default function StudyLobby({
   userId,
   userName,
@@ -37,7 +35,6 @@ export default function StudyLobby({
 }: Props) {
   const [selectedMode, setSelectedMode] = useState<'STUDY' | 'CHAT'>('STUDY');
   const [durationMinutes, setDurationMinutes] = useState<number>(60);
-  const [customZoomUrl, setCustomZoomUrl] = useState<string>('');
   const [showMatchHelp, setShowMatchHelp] = useState(false);
   const [showRoomsHelp, setShowRoomsHelp] = useState(false);
   const [activeRooms, setActiveRooms] = useState<ActiveRoom[]>([]);
@@ -85,7 +82,7 @@ export default function StudyLobby({
             subject: r.subject || '全科目共通',
             mode: (isChat ? 'CHAT' : 'STUDY') as 'STUDY' | 'CHAT',
             durationMinutes: 60,
-            zoomUrl: r.zoom_url || DEFAULT_ZOOM_URL,
+            zoomUrl: '',
             members,
           };
         })
@@ -112,9 +109,6 @@ export default function StudyLobby({
     if (joining) return;
     setJoining(true);
     try {
-      const zoomUrl = customZoomUrl.trim() || DEFAULT_ZOOM_URL;
-
-      // 同じモード・空き枠のある既存ルームがあれば優先合流
       const candidate = activeRooms.find(
         (r) =>
           r.mode === selectedMode &&
@@ -127,7 +121,6 @@ export default function StudyLobby({
         return;
       }
 
-      // 新規ルームを作成
       const roomTitle =
         selectedMode === 'STUDY'
           ? `${userSubject} 3人1組オンライン自習室`
@@ -144,7 +137,7 @@ export default function StudyLobby({
           status: 'WAITING',
           max_capacity: 3,
           current_count: 1,
-          zoom_url: zoomUrl,
+          zoom_url: null,
         })
         .select()
         .single();
@@ -158,7 +151,7 @@ export default function StudyLobby({
           display_name: userName,
           study_subject: userSubject,
           goal_declaration: '',
-          is_muted: false,
+          is_muted: selectedMode === 'STUDY',
           is_active: true,
         });
       }
@@ -169,7 +162,7 @@ export default function StudyLobby({
         subject: selectedMode === 'STUDY' ? userSubject : '全科目共通',
         mode: selectedMode,
         durationMinutes,
-        zoomUrl,
+        zoomUrl: '',
         members: [
           {
             userId,
@@ -204,7 +197,7 @@ export default function StudyLobby({
           display_name: userName,
           study_subject: userSubject,
           goal_declaration: '',
-          is_muted: false,
+          is_muted: room.mode === 'STUDY',
           is_active: true,
         });
 
@@ -252,9 +245,9 @@ export default function StudyLobby({
         <div className="p-6 sm:p-7 space-y-5">
           {showMatchHelp && (
             <div className="p-4 rounded-xl bg-blue-50 border border-blue-300 text-xs sm:text-sm text-slate-800 space-y-1.5 leading-relaxed">
-              <div className="font-extrabold text-blue-800">💡 オンライン自習室の使い方</div>
-              <p>・<strong>自習部屋：</strong>入室後に「今回の目標宣言」を入力するとZoom入室ボタンが有効になります。退室時に振り返りを記録すると学習時間が自動加算されます。</p>
-              <p>・<strong>雑談部屋：</strong>勉強の合間の息抜きや情報交換用です。目標宣言・振り返りなしで気軽に入退室できます（学習時間には加算されません）。</p>
+              <div className="font-extrabold text-blue-800">💡 サイト内ビデオ自習室の使い方</div>
+              <p>・<strong>自習部屋：</strong>入室後に「今回の目標宣言」を入力すると、サイト内に画面全体ぼかし＋自動ミュートの映像枠が起動します。</p>
+              <p>・<strong>雑談部屋：</strong>勉強の合間の息抜き用です。目標宣言・振り返りなしで入室でき、マイクON/OFFを切り替えられます。</p>
             </div>
           )}
 
@@ -279,7 +272,7 @@ export default function StudyLobby({
                 )}
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
-                目標宣言＋振り返りシステム付き。退室時に学習時間が自動記録されます。
+                目標宣言＋画面全体ぼかし＋完全ミュート強制。退室時に学習時間が自動記録されます。
               </p>
             </button>
 
@@ -303,40 +296,26 @@ export default function StudyLobby({
                 )}
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
-                勉強の合間の息抜き・情報交換用ルームです（目標宣言・振り返り不要）。
+                勉強の合間の息抜き・情報交換用ルームです（目標宣言不要・マイク会話可）。
               </p>
             </button>
           </div>
 
-          <div className="grid sm:grid-cols-2 gap-4 bg-slate-50 border border-slate-200 rounded-xl p-4">
-            <div>
-              <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
-                1コマの予定時間
-              </label>
-              <select
-                value={durationMinutes}
-                onChange={(e) => setDurationMinutes(Number(e.target.value))}
-                className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 font-medium"
-              >
-                <option value={30}>30分（スキマ時間集中）</option>
-                <option value={50}>50分（ポモドーロ1セット）</option>
-                <option value={60}>60分（標準1コマ）</option>
-                <option value={90}>90分（答練・総合問題演習）</option>
-                <option value={120}>120分（本試験形式通し演習）</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
-                自習室用 Zoom URL（任意・空欄時は標準ルーム）
-              </label>
-              <input
-                type="url"
-                value={customZoomUrl}
-                onChange={(e) => setCustomZoomUrl(e.target.value)}
-                placeholder="https://zoom.us/j/..."
-                className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm text-slate-900"
-              />
-            </div>
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
+            <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
+              1コマの目安時間
+            </label>
+            <select
+              value={durationMinutes}
+              onChange={(e) => setDurationMinutes(Number(e.target.value))}
+              className="w-full sm:w-72 px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 font-medium"
+            >
+              <option value={30}>30分（スキマ時間集中）</option>
+              <option value={50}>50分（ポモドーロ1セット）</option>
+              <option value={60}>60分（標準1コマ）</option>
+              <option value={90}>90分（答練・総合問題演習）</option>
+              <option value={120}>120分（本試験形式通し演習）</option>
+            </select>
           </div>
 
           <button
