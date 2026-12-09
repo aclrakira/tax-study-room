@@ -130,13 +130,13 @@ export default function AuthGate({
   };
 
   return (
-    <div className="max-w-md mx-auto my-8 p-8 bg-slate-900 border border-slate-700 rounded-2xl text-white space-y-6">
+    <div className="max-w-md mx-auto my-6 p-8 bg-white border border-slate-200 rounded-2xl text-slate-900 shadow-lg space-y-6">
       {onBackToLp && (
         <div>
           <button
             type="button"
             onClick={onBackToLp}
-            className="text-xs text-slate-400 hover:text-white flex items-center gap-1 transition"
+            className="text-xs font-bold text-slate-500 hover:text-blue-600 flex items-center gap-1 transition"
           >
             ← トップページ（サービス紹介）へ戻る
           </button>
@@ -144,28 +144,32 @@ export default function AuthGate({
       )}
 
       <div className="text-center space-y-2">
-        <span className="text-xs font-bold px-3 py-1 bg-blue-600/30 text-blue-300 rounded-full">
+        <span className="inline-block text-xs font-bold px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-full">
           税理士試験 受験生専用プラットフォーム
         </span>
-        <h1 className="text-2xl font-extrabold">3人1組オンライン自習室</h1>
-        <p className="text-xs text-slate-400">
+        <h1 className="text-2xl font-extrabold text-slate-900">3人1組オンライン自習室</h1>
+        <p className="text-xs text-slate-500">
           同科目3人マッチング・合格者平均ペース比較・受験生専用掲示板
         </p>
       </div>
 
       {mode !== 'CONFIRM' && (
-        <div className="grid grid-cols-2 gap-2 bg-slate-800 p-1 rounded-xl text-xs font-bold">
+        <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-bold border border-slate-200">
           <button
             type="button"
             onClick={() => { setMode('LOGIN'); setErrorMsg(''); }}
-            className={`py-2 rounded-lg transition ${mode === 'LOGIN' ? 'bg-blue-600 text-white' : 'text-slate-400'}`}
+            className={`py-2 rounded-lg transition ${
+              mode === 'LOGIN' ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-500 hover:text-slate-800'
+            }`}
           >
             ログイン
           </button>
           <button
             type="button"
             onClick={() => { setMode('SIGNUP'); setErrorMsg(''); }}
-            className={`py-2 rounded-lg transition ${mode === 'SIGNUP' ? 'bg-blue-600 text-white' : 'text-slate-400'}`}
+            className={`py-2 rounded-lg transition ${
+              mode === 'SIGNUP' ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-500 hover:text-slate-800'
+            }`}
           >
             新規会員登録（無料）
           </button>
@@ -173,7 +177,7 @@ export default function AuthGate({
       )}
 
       {errorMsg && (
-        <div className="p-3 bg-rose-500/20 border border-rose-500/40 text-rose-200 text-xs rounded-xl">
+        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium rounded-xl">
           {errorMsg}
         </div>
       )}
@@ -181,31 +185,31 @@ export default function AuthGate({
       {mode === 'LOGIN' && (
         <form onSubmit={handleLogin} className="space-y-4">
           <div>
-            <label className="block text-xs text-slate-400 mb-1">メールアドレス</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">メールアドレス</label>
             <input
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-slate-800 border border-slate-600 rounded-xl text-sm"
+              className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-blue-600"
               placeholder="example@email.com"
             />
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">パスワード</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">パスワード</label>
             <input
               type="password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-slate-800 border border-slate-600 rounded-xl text-sm"
+              className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-blue-600"
               placeholder="8文字以上"
             />
           </div>
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 font-bold rounded-xl text-sm"
+            className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold rounded-xl text-sm shadow-sm transition"
           >
             {loading ? 'ログイン中...' : 'ログインして自習室へ進む'}
           </button>
@@ -215,23 +219,25 @@ export default function AuthGate({
       {mode === 'SIGNUP' && (
         <form onSubmit={handleSignUp} className="space-y-3.5">
           <div>
-            <label className="block text-xs text-slate-400 mb-1">ニックネーム（自習室・掲示板での表示名）</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              ニックネーム（自習室・掲示板での表示名）
+            </label>
             <input
               type="text"
               required
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              className="w-full px-3.5 py-2 bg-slate-800 border border-slate-600 rounded-xl text-sm"
+              className="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-blue-600"
               placeholder="例：たなか（簿財）"
             />
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-xs text-slate-400 mb-1">メイン受験科目</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">メイン受験科目</label>
               <select
                 value={studySubject}
                 onChange={(e) => setStudySubject(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-800 border border-slate-600 rounded-xl text-sm"
+                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-blue-600"
               >
                 {TAX_SUBJECTS.map((s) => (
                   <option key={s} value={s}>{s}</option>
@@ -239,11 +245,11 @@ export default function AuthGate({
               </select>
             </div>
             <div>
-              <label className="block text-xs text-slate-400 mb-1">合格目標年度</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">合格目標年度</label>
               <select
                 value={targetPassYear}
                 onChange={(e) => setTargetPassYear(Number(e.target.value))}
-                className="w-full px-3 py-2 bg-slate-800 border border-slate-600 rounded-xl text-sm"
+                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-blue-600"
               >
                 <option value={2027}>2027年度（令和9年）</option>
                 <option value={2028}>2028年度（令和10年）</option>
@@ -252,31 +258,31 @@ export default function AuthGate({
             </div>
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">メールアドレス</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">メールアドレス</label>
             <input
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3.5 py-2 bg-slate-800 border border-slate-600 rounded-xl text-sm"
+              className="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-blue-600"
             />
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">パスワード（8文字以上）</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">パスワード（8文字以上）</label>
             <input
               type="password"
               required
               minLength={8}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-3.5 py-2 bg-slate-800 border border-slate-600 rounded-xl text-sm"
+              className="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-blue-600"
               placeholder="例：TaxStudy2027!"
             />
           </div>
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 font-bold rounded-xl text-sm"
+            className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl text-sm shadow-sm transition"
           >
             {loading ? '登録処理中...' : '無料で新規会員登録する'}
           </button>
@@ -285,21 +291,21 @@ export default function AuthGate({
 
       {mode === 'CONFIRM' && (
         <form onSubmit={handleConfirm} className="space-y-4">
-          <p className="text-xs text-slate-300 leading-relaxed">
-            <strong>{email}</strong> 宛に確認メールを送信しました。メール内の認証コードを入力するか、確認リンクをクリックした後にログインしてください。
+          <p className="text-xs text-slate-600 leading-relaxed">
+            <strong className="text-slate-900">{email}</strong> 宛に確認メールを送信しました。メール内の認証コードを入力するか、確認リンクをクリックした後にログインしてください。
           </p>
           <input
             type="text"
             required
             value={confirmCode}
             onChange={(e) => setConfirmCode(e.target.value)}
-            className="w-full px-3.5 py-2.5 bg-slate-800 border border-slate-600 rounded-xl text-center text-lg font-mono tracking-widest"
+            className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-center text-lg font-mono tracking-widest text-slate-900"
             placeholder="123456"
           />
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 font-bold rounded-xl text-sm"
+            className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold rounded-xl text-sm"
           >
             {loading ? '認証中...' : '認証を完了して利用開始'}
           </button>
