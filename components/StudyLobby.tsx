@@ -104,7 +104,6 @@ export default function StudyLobby({
   const [joining, setJoining] = useState(false);
   const [canceling, setCanceling] = useState(false);
   const [showMatchHelp, setShowMatchHelp] = useState(false);
-  const [showScheduleHelp, setShowScheduleHelp] = useState(false);
   const [showChatHelp, setShowChatHelp] = useState(false);
 
   useEffect(() => {
@@ -533,10 +532,10 @@ export default function StudyLobby({
   const isAlreadyEntered = entrants.some((e) => e.userId === userId);
 
   return (
-    <div className="max-w-5xl mx-auto space-y-8">
-      {/* 機能ブロック1：毎時00分一斉スタート自習室の事前予約・待機人数カード */}
-      <section className="bg-white border-2 border-blue-200 border-t-4 border-t-blue-600 rounded-2xl overflow-hidden shadow-md">
-        <div className="bg-blue-50/90 border-b border-blue-200 px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+    <div className="max-w-5xl mx-auto space-y-6">
+      {/* 1段目：自習室関連セクション */}
+      <section className="bg-white border-2 border-blue-200 border-t-4 border-t-blue-600 rounded-2xl overflow-visible shadow-md">
+        <div className="bg-blue-50/90 border-b border-blue-200 px-6 py-4 rounded-t-xl flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-extrabold px-2.5 py-0.5 rounded bg-blue-600 text-white">
               ⏰ 毎時00分スタート（50分間自習＋10分振り返り）
@@ -559,16 +558,18 @@ export default function StudyLobby({
               onMouseLeave={() => setShowMatchHelp(false)}
               onClick={() => setShowMatchHelp(!showMatchHelp)}
               className="w-7 h-7 rounded-full bg-white hover:bg-blue-600 hover:text-white border border-blue-300 text-blue-700 font-extrabold text-xs flex items-center justify-center transition cursor-help"
-              aria-label="毎時00分スタート制の解説"
+              aria-label="自習室・開催スケジュールの解説"
             >
               ？
             </button>
             {showMatchHelp && (
-              <div className="pointer-events-none absolute right-0 top-full mt-2 w-64 sm:w-72 p-3 rounded-xl bg-white border-2 border-blue-300 shadow-xl text-xs text-slate-800 space-y-1 leading-relaxed z-30">
-                <div className="font-extrabold text-blue-800">💡 毎時00分スタート・事前予約制の仕組み</div>
-                <p>・時間帯や曜日に関わらず、<strong>毎時00分ちょうどに一斉スタートし、50分間の自習</strong>を行います（遅刻入室は05分まで）。</p>
-                <p>・事前予約すると待機室へ入室して目標宣言を入力でき、00分になると同時に映像自習が始まります。</p>
-                <p>・同科目優先で2〜3人1組に自動振り分け（4人集まった場合は2人×2に自動分割され、1人ぼっちになりません）。</p>
+              <div className="pointer-events-none absolute right-0 top-full mt-2 w-72 sm:w-80 p-3.5 rounded-xl bg-white border-2 border-blue-300 shadow-xl text-xs text-slate-800 space-y-1.5 leading-relaxed z-30">
+                <div className="font-extrabold text-blue-800">💡 自習室の開催スケジュールと仕組み</div>
+                <p>・平日・休日を問わず、どの時間帯でも<strong>毎時00分〜50分の50分間自習</strong>を開催しています。</p>
+                <p>・<strong>毎時 05分〜59分：</strong>次の回（翌時00分〜）の事前予約＆待機室での目標宣言</p>
+                <p>・<strong>毎時 00分〜50分：</strong>50分間の集中自習（遅刻入室は<strong>05分</strong>まで受付）</p>
+                <p>・<strong>毎時 50分〜00分：</strong>一斉に振り返り入力（完了で50分記録）＆10分間休憩</p>
+                <p>・同科目優先で2〜3人1組に自動振り分け（4人なら2人×2に自動分割され、1人ぼっちになりません）。</p>
               </div>
             )}
           </div>
@@ -676,102 +677,54 @@ export default function StudyLobby({
         </div>
       </section>
 
-      {/* 機能ブロック2：毎時00分〜50分サイクル案内 ＆ 休憩タイム限定雑談部屋 */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-        {/* 1時間の自習サイクル案内（アンバー帯） */}
-        <section className="md:col-span-7 bg-white border-2 border-amber-200 border-t-4 border-t-amber-500 rounded-2xl overflow-hidden shadow-md">
-          <div className="bg-amber-50/90 border-b border-amber-200 px-6 py-3.5 flex items-center justify-between gap-2">
-            <h3 className="font-extrabold text-base text-slate-900">
-              🗓️ 自習室の開催スケジュール（毎時00分〜50分）
-            </h3>
-            <div className="relative inline-block shrink-0">
-              <button
-                type="button"
-                onMouseEnter={() => setShowScheduleHelp(true)}
-                onMouseLeave={() => setShowScheduleHelp(false)}
-                onClick={() => setShowScheduleHelp(!showScheduleHelp)}
-                className="w-7 h-7 rounded-full bg-white hover:bg-amber-500 hover:text-white border border-amber-300 text-amber-700 font-extrabold text-xs flex items-center justify-center cursor-help"
-                aria-label="開催スケジュールの解説"
-              >
-                ？
-              </button>
-              {showScheduleHelp && (
-                <div className="pointer-events-none absolute right-0 top-full mt-2 w-64 sm:w-72 p-3 rounded-xl bg-white border-2 border-amber-300 shadow-xl text-xs text-slate-800 leading-relaxed z-30">
-                  平日・休日を問わず、どの時間帯でも毎時00分から50分間の自習室が開催されています。
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="p-6 space-y-4">
-            <div className="bg-amber-50 border-2 border-amber-300 rounded-xl p-4">
-              <div className="font-extrabold text-sm text-amber-950">
-                ⏰ どの時間帯でも「毎時00分〜50分」の50分間自習を開催しています
+      {/* 2段目：雑談部屋関連セクション */}
+      <section className="bg-white border-2 border-emerald-200 border-t-4 border-t-emerald-600 rounded-2xl overflow-visible shadow-md">
+        <div className="bg-emerald-50/90 border-b border-emerald-200 px-6 py-4 rounded-t-xl flex items-center justify-between gap-2">
+          <h3 className="font-extrabold text-base sm:text-lg text-slate-900">
+            ☕ 休憩タイム限定・雑談部屋
+          </h3>
+          <div className="relative inline-block shrink-0">
+            <button
+              type="button"
+              onMouseEnter={() => setShowChatHelp(true)}
+              onMouseLeave={() => setShowChatHelp(false)}
+              onClick={() => setShowChatHelp(!showChatHelp)}
+              className="w-7 h-7 rounded-full bg-white hover:bg-emerald-600 hover:text-white border border-emerald-300 text-emerald-700 font-extrabold text-xs flex items-center justify-center cursor-help"
+              aria-label="雑談部屋の解説"
+            >
+              ？
+            </button>
+            {showChatHelp && (
+              <div className="pointer-events-none absolute right-0 top-full mt-2 w-64 sm:w-72 p-3 rounded-xl bg-white border-2 border-emerald-300 shadow-xl text-xs text-slate-800 leading-relaxed z-30">
+                自習時間中の利用者分散を防ぐため、雑談部屋は毎時50分〜00分の10分間休憩タイム限定で開放されます。目標宣言や振り返りなしで息抜きできます。
               </div>
-              <p className="text-xs text-amber-900 mt-1">
-                曜日や時間帯の制限なく、毎時00分スタート・50分終了の共通サイクルでいつでも予約・入室できます。
-              </p>
-            </div>
-
-            <ul className="text-xs text-slate-700 space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-4">
-              <li>・<strong>毎時 05分〜59分：</strong> 次の回（翌時00分〜）の事前予約受付＆待機室での目標宣言</li>
-              <li>・<strong>毎時 00分〜50分：</strong> 50分間の集中自習（遅刻入室は<strong>05分</strong>まで受付）</li>
-              <li>・<strong>毎時 50分〜00分：</strong> 一斉に振り返り入力（完了で50分記録）＆10分間休憩</li>
-            </ul>
+            )}
           </div>
-        </section>
+        </div>
 
-        {/* 休憩タイム限定・雑談部屋（エメラルド帯） */}
-        <section className="md:col-span-5 bg-white border-2 border-emerald-200 border-t-4 border-t-emerald-600 rounded-2xl overflow-hidden shadow-md flex flex-col justify-between">
-          <div>
-            <div className="bg-emerald-50/90 border-b border-emerald-200 px-6 py-3.5 flex items-center justify-between gap-2">
-              <h3 className="font-extrabold text-base text-slate-900">
-                ☕ 休憩タイム限定・雑談部屋
-              </h3>
-              <div className="relative inline-block shrink-0">
-                <button
-                  type="button"
-                  onMouseEnter={() => setShowChatHelp(true)}
-                  onMouseLeave={() => setShowChatHelp(false)}
-                  onClick={() => setShowChatHelp(!showChatHelp)}
-                  className="w-7 h-7 rounded-full bg-white hover:bg-emerald-600 hover:text-white border border-emerald-300 text-emerald-700 font-extrabold text-xs flex items-center justify-center cursor-help"
-                  aria-label="雑談部屋の解説"
-                >
-                  ？
-                </button>
-                {showChatHelp && (
-                  <div className="pointer-events-none absolute right-0 top-full mt-2 w-64 sm:w-72 p-3 rounded-xl bg-white border-2 border-emerald-300 shadow-xl text-xs text-slate-800 leading-relaxed z-30">
-                    自習時間中の利用者分散を防ぐため、雑談部屋は毎時50分〜00分の10分間休憩タイム限定で開放されます。目標宣言や振り返りなしで息抜きできます。
-                  </div>
-                )}
-              </div>
-            </div>
+        <div className="p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+            自習時間中の分散を防ぐため、雑談部屋は<strong>毎時50分〜00分の10分間休憩タイム限定</strong>で開放されます（マイク会話可・目標宣言不要）。
+          </p>
 
-            <div className="p-6 space-y-3">
-              <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-                自習時間中の分散を防ぐため、雑談部屋は<strong>毎時50分〜00分の10分間休憩タイム限定</strong>で開放されます（マイク会話可・目標宣言不要）。
-              </p>
-            </div>
-          </div>
-
-          <div className="px-6 pb-6">
+          <div className="w-full sm:w-auto shrink-0">
             {schedule.isBreakChatOpen ? (
               <button
                 type="button"
                 disabled={joining}
                 onClick={handleJoinBreakChat}
-                className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-sm shadow-sm transition"
+                className="w-full sm:w-auto py-3.5 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-sm shadow-sm transition"
               >
                 ☕ 休憩雑談部屋に入る（〜{pad2(schedule.breakEnd.getHours())}:00まで）
               </button>
             ) : (
-              <div className="w-full py-3.5 px-4 bg-slate-100 border border-slate-300 rounded-xl text-center text-xs text-slate-500 font-extrabold">
+              <div className="w-full sm:w-auto py-3 px-5 bg-slate-100 border border-slate-300 rounded-xl text-center text-xs text-slate-500 font-extrabold">
                 🔒 次の休憩タイム（{pad2(now.getHours())}:50〜）に開放されます
               </div>
             )}
           </div>
-        </section>
-      </div>
+        </div>
+      </section>
     </div>
   );
 }
