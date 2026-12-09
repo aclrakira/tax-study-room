@@ -16,7 +16,7 @@ interface Props {
     titleBadge: string;
   };
   blockedUserIds: string[];
-  onCompleteAndRecord: (studiedMinutes: number) => void;
+  onCompleteAndRecord: (studiedMinutes: number, reflectionSummary?: string) => void;
   onCancelEntry: () => void;
   onBlockUser: (targetUserId: string, isReport?: boolean) => void;
 }
@@ -45,12 +45,10 @@ export default function StudyRoomSession({
   const [achievementRate, setAchievementRate] = useState(100);
   const [showHelp, setShowHelp] = useState(false);
 
-  // カメラ・音声状態
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState('');
   const [micEnabled, setMicEnabled] = useState(isChatRoom);
 
-  // リアルタイム参加者リスト
   const [members, setMembers] = useState<RoomMember[]>(room.members);
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
 
@@ -59,7 +57,6 @@ export default function StudyRoomSession({
   const rawStreamRef = useRef<MediaStream | null>(null);
   const peersRef = useRef<Record<string, RTCPeerConnection>>({});
 
-  // 経過時間タイマー
   useEffect(() => {
     if (!goalDeclared) return;
     const timer = setInterval(() => {
@@ -68,7 +65,6 @@ export default function StudyRoomSession({
     return () => clearInterval(timer);
   }, [goalDeclared]);
 
-  // 参加者の最新状態を定期的に同期
   useEffect(() => {
     if (!goalDeclared) return;
     const fetchMembers = async () => {
@@ -97,7 +93,6 @@ export default function StudyRoomSession({
     return () => clearInterval(interval);
   }, [goalDeclared, room.id]);
 
-  // <video> マウント後に確実にストリームを紐づける
   useEffect(() => {
     if (cameraReady && localVideoRef.current && blurredStreamRef.current) {
       localVideoRef.current.srcObject = blurredStreamRef.current;
@@ -105,7 +100,6 @@ export default function StudyRoomSession({
     }
   }, [cameraReady, members]);
 
-  // カメラ起動（画面全体ぼかし加工済みストリーム生成）＆ WebRTC 接続
   useEffect(() => {
     if (!goalDeclared) return;
 
@@ -120,7 +114,6 @@ export default function StudyRoomSession({
           throw new Error('お使いのブラウザはカメラ機能に対応していません');
         }
 
-        // 自習部屋は audio: false でマイク権限自体を取得せず完全ミュート強制
         const rawStream = await navigator.mediaDevices.getUserMedia({
           video: { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: 'user' },
           audio: isChatRoom,
@@ -131,7 +124,6 @@ export default function StudyRoomSession({
         }
         rawStreamRef.current = rawStream;
 
-        // DOM上に極小透明配置してiOS/Safariでも映像フレーム停止を防ぐ
         const sourceVideo = document.createElement('video');
         sourceVideo.srcObject = rawStream;
         sourceVideo.muted = true;
@@ -147,7 +139,6 @@ export default function StudyRoomSession({
 
         await sourceVideo.play();
 
-        // 縮小バッファ＋拡大描画で全ブラウザ（Safari含む）に強い全体ぼかしを適用
         const tinyCanvas = document.createElement('canvas');
         tinyCanvas.width = 24;
         tinyCanvas.height = 14;
@@ -192,12 +183,11 @@ export default function StudyRoomSession({
         setCameraReady(false);
         setCameraError(
           err?.name === 'NotAllowedError'
-            ? 'ブラウザのカメラ許可がブロックされています。アドレスバー左側の鍵・カメラアイコンからカメラを「許可」にして再読み込みしてください。'
+            ? 'ブラウザのカメラ許可がブロックされています。アドレスバー左側のアイコンからカメラを「許可」にして再読み込みしてください。'
             : 'カメラが見つからないか他アプリで使用中のため、アイコン表示で参加中です。'
         );
       }
 
-      // Supabase Realtime 経由で同室メンバーと WebRTC 接続
       channel = supabase.channel(`room-rtc-${room.id}`, {
         config: { broadcast: { self: false } },
       });
@@ -318,7 +308,6 @@ export default function StudyRoomSession({
     };
   }, [goalDeclared, isChatRoom, room.id, currentUser.userId]);
 
-  // 雑談部屋のみ：マイクON/OFF切替
   const toggleChatMic = () => {
     if (!isChatRoom || !rawStreamRef.current) return;
     const next = !micEnabled;
@@ -332,6 +321,26 @@ export default function StudyRoomSession({
     const m = Math.floor(sec / 60);
     const s = sec % 60;
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  // X（Twitter）であと1〜2名を募集する投稿画面を開く
+  const handleRecruitOnTwitter = () => {
+    const currentCount = visibleMembers.length;
+    const remainingSeats = Math.max(1, 3 - currentCount);
+    const siteUrl =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}/?room=${encodeURIComponent(room.id)}`
+        : 'https://tax-study-room.vercel.app';
+
+    const goalLine = goalText.trim() ? `\n目標：「${goalText.trim()}」` : '';
+    const tweetText =
+      `【${room.subject} オンライン自習室】現在${currentCount}名で自習中！あと${remainingSeats}名募集しています📚` +
+      goalLine +
+      `\n\nカメラ全体ぼかし＆自動ミュートで集中できます。一緒に電卓叩きませんか？👇\n` +
+      `${siteUrl}\n#税理士試験 #${room.subject} #オンライン自習室`;
+
+    const intentUrl = `https://x.com/intent/tweet?text=${encodeURIComponent(tweetText)}`;
+    window.open(intentUrl, '_blank', 'noopener,noreferrer');
   };
 
   const leaveRoomInDb = async (reflection?: string, achieved?: boolean) => {
@@ -392,7 +401,10 @@ export default function StudyRoomSession({
     e.preventDefault();
     const recordedMins = Math.max(1, Math.round(elapsedSeconds / 60) || room.durationMinutes);
     await leaveRoomInDb(reflectionText.trim(), achievementRate >= 80);
-    onCompleteAndRecord(recordedMins);
+    const summary = `目標達成度${achievementRate}%${
+      reflectionText.trim() ? `（${reflectionText.trim()}）` : ''
+    }`;
+    onCompleteAndRecord(recordedMins, summary);
   };
 
   const handleCancel = async () => {
@@ -408,10 +420,10 @@ export default function StudyRoomSession({
   ];
 
   const currentStep = showReflectionModal ? 3 : goalDeclared ? 2 : 1;
+  const isNotFull = visibleMembers.length < 3;
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
-      {/* 自習部屋のみ：3段階ステップバー */}
       {!isChatRoom && (
         <div className="bg-white border-2 border-slate-300 rounded-2xl p-3 shadow-xs">
           <div className="grid grid-cols-3 gap-2 text-center text-xs font-extrabold">
@@ -446,7 +458,6 @@ export default function StudyRoomSession({
         </div>
       )}
 
-      {/* メインルーム枠 */}
       <div
         className={`bg-white border-2 rounded-2xl overflow-hidden shadow-md ${
           isChatRoom
@@ -498,11 +509,10 @@ export default function StudyRoomSession({
               <div className="font-extrabold text-blue-800">💡 サイト内ビデオ自習室の仕組み</div>
               <p>・外部アプリは不要です。カメラ映像の<strong>画面全体（顔・手元・背景すべて）に強いぼかし</strong>が自動適用されます。</p>
               <p>・自習室では<strong>マイクがシステム側で完全OFF</strong>に固定されます（雑談部屋のみ会話できます）。</p>
-              <p>・退室時は「③ 振り返りを入力して記録完了する」を押した時点で学習時間が自動加算されます。</p>
+              <p>・3人揃っていない場合は「Xであと1人募集する」ボタンから参加リンク付きポストを投稿できます。</p>
             </div>
           )}
 
-          {/* ステップ1：目標宣言枠（自習部屋のみ） */}
           {!isChatRoom && !goalDeclared ? (
             <form
               onSubmit={handleDeclareGoal}
@@ -539,8 +549,29 @@ export default function StudyRoomSession({
               </div>
             </form>
           ) : (
-            /* ステップ2：ウェブサイト内埋め込み 3人1組ビデオグリッド */
             <div className="space-y-6">
+              {/* 3人未満のときに表示される「Xであと1人募集する」バナー */}
+              {!isChatRoom && isNotFull && (
+                <div className="bg-sky-50 border-2 border-sky-300 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-extrabold text-sky-800">
+                      📢 現在 {visibleMembers.length} / 3名（あと {3 - visibleMembers.length} 名募集中）
+                    </div>
+                    <p className="text-xs text-slate-700 mt-0.5">
+                      X（Twitter）に参加リンク付き募集ポストを出して、同じ科目の受験生を呼び込めます。
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleRecruitOnTwitter}
+                    className="shrink-0 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-black text-white font-extrabold text-xs shadow-xs transition flex items-center gap-1.5"
+                  >
+                    <span>𝕏</span>
+                    <span>あと{3 - visibleMembers.length}人をXで募集する</span>
+                  </button>
+                </div>
+              )}
+
               {/* ステータス・操作バー */}
               <div className="bg-slate-50 border-2 border-slate-300 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold">
@@ -594,11 +625,21 @@ export default function StudyRoomSession({
                       >
                         <div className="h-44 rounded-xl bg-slate-200/70 flex flex-col items-center justify-center text-slate-500">
                           <span className="text-2xl mb-1">🪑</span>
-                          <span className="text-xs font-extrabold">空席（入室待ち）</span>
+                          <span className="text-xs font-extrabold">空席（あと1名募集中）</span>
                         </div>
-                        <div className="text-center text-xs text-slate-400 font-bold py-2">
-                          他の受験生がマッチングするとここに映像が表示されます
-                        </div>
+                        {!isChatRoom ? (
+                          <button
+                            type="button"
+                            onClick={handleRecruitOnTwitter}
+                            className="w-full py-2 rounded-xl bg-slate-900 hover:bg-black text-white font-extrabold text-xs transition"
+                          >
+                            𝕏 この空き枠の募集リンクを投稿
+                          </button>
+                        ) : (
+                          <div className="text-center text-xs text-slate-400 font-bold py-2">
+                            他の受験生の参加待ち
+                          </div>
+                        )}
                       </div>
                     );
                   }
@@ -613,7 +654,6 @@ export default function StudyRoomSession({
                         isMe ? 'border-blue-500' : 'border-slate-300'
                       }`}
                     >
-                      {/* 埋め込み映像エリア（画面全体常時ぼかし） */}
                       <div className="relative h-44 bg-slate-900 rounded-xl overflow-hidden flex items-center justify-center">
                         {isMe ? (
                           <>
@@ -661,7 +701,6 @@ export default function StudyRoomSession({
                         </span>
                       </div>
 
-                      {/* メンバー情報・目標宣言 */}
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-1">
                           <span className="font-extrabold text-sm text-slate-900 truncate">
@@ -686,7 +725,6 @@ export default function StudyRoomSession({
                         )}
                       </div>
 
-                      {/* 他メンバーのみ：ブロック・通報 */}
                       {!isMe && (
                         <div className="pt-1 border-t border-slate-200 flex items-center justify-end gap-3 text-[11px] font-bold">
                           <button
@@ -727,7 +765,7 @@ export default function StudyRoomSession({
             </div>
             <div className="p-6 space-y-4">
               <p className="text-xs text-slate-600">
-                振り返りを記録すると、今回の学習時間が自動的に累計へ加算されます。
+                振り返りを記録すると、今回の学習時間が自動的に累計へ加算され、結果のXシェア画面が表示されます。
               </p>
               <div>
                 <label className="block text-xs font-extrabold text-slate-800 mb-1">
@@ -767,7 +805,7 @@ export default function StudyRoomSession({
                   type="submit"
                   className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm"
                 >
-                  記録して退室完了する
+                  記録して完了画面へ進む
                 </button>
               </div>
             </div>
