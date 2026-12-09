@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 
 const TAX_SUBJECTS = [
@@ -19,11 +19,17 @@ const TAX_SUBJECTS = [
 ];
 
 interface Props {
+  initialMode?: 'LOGIN' | 'SIGNUP';
+  onBackToLp?: () => void;
   onAuthenticated: (user: { userId: string; email: string }) => void;
 }
 
-export default function AuthGate({ onAuthenticated }: Props) {
-  const [mode, setMode] = useState<'LOGIN' | 'SIGNUP' | 'CONFIRM'>('LOGIN');
+export default function AuthGate({
+  initialMode = 'LOGIN',
+  onBackToLp,
+  onAuthenticated,
+}: Props) {
+  const [mode, setMode] = useState<'LOGIN' | 'SIGNUP' | 'CONFIRM'>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmCode, setConfirmCode] = useState('');
@@ -32,6 +38,11 @@ export default function AuthGate({ onAuthenticated }: Props) {
   const [targetPassYear, setTargetPassYear] = useState(2027);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    setMode(initialMode);
+    setErrorMsg('');
+  }, [initialMode]);
 
   const createInitialProfile = async (userId: string, userEmail: string) => {
     await supabase.from('user_profiles').upsert({
@@ -119,14 +130,26 @@ export default function AuthGate({ onAuthenticated }: Props) {
   };
 
   return (
-    <div className="max-w-md mx-auto my-12 p-8 bg-slate-900 border border-slate-700 rounded-2xl text-white space-y-6">
+    <div className="max-w-md mx-auto my-8 p-8 bg-slate-900 border border-slate-700 rounded-2xl text-white space-y-6">
+      {onBackToLp && (
+        <div>
+          <button
+            type="button"
+            onClick={onBackToLp}
+            className="text-xs text-slate-400 hover:text-white flex items-center gap-1 transition"
+          >
+            ← トップページ（サービス紹介）へ戻る
+          </button>
+        </div>
+      )}
+
       <div className="text-center space-y-2">
         <span className="text-xs font-bold px-3 py-1 bg-blue-600/30 text-blue-300 rounded-full">
           税理士試験 受験生専用プラットフォーム
         </span>
         <h1 className="text-2xl font-extrabold">3人1組オンライン自習室</h1>
         <p className="text-xs text-slate-400">
-          同科目3人マッチング・合格者平均ペース比較・受験生専用SNS
+          同科目3人マッチング・合格者平均ペース比較・受験生専用掲示板
         </p>
       </div>
 
@@ -192,7 +215,7 @@ export default function AuthGate({ onAuthenticated }: Props) {
       {mode === 'SIGNUP' && (
         <form onSubmit={handleSignUp} className="space-y-3.5">
           <div>
-            <label className="block text-xs text-slate-400 mb-1">ニックネーム（自習室・SNSでの表示名）</label>
+            <label className="block text-xs text-slate-400 mb-1">ニックネーム（自習室・掲示板での表示名）</label>
             <input
               type="text"
               required
