@@ -13,7 +13,6 @@ export default function HomePage() {
   const [authChecked, setAuthChecked] = useState(false);
   const [authUser, setAuthUser] = useState<{ userId: string; email: string } | null>(null);
 
-  // 未登録・登録済みに関わらず最初は 'LP' を表示
   const [viewMode, setViewMode] = useState<'LP' | 'AUTH' | 'APP'>('LP');
   const [authInitialMode, setAuthInitialMode] = useState<'LOGIN' | 'SIGNUP'>('LOGIN');
 
@@ -216,7 +215,6 @@ export default function HomePage() {
   const isMemberUnlocked =
     userProfile.planStatus === 'TRIAL' || userProfile.planStatus === 'ACTIVE';
 
-  // 1. 最初に必ずランディングページを表示
   if (viewMode === 'LP') {
     return (
       <LandingPage
@@ -230,17 +228,16 @@ export default function HomePage() {
     );
   }
 
-  // 2. ログイン・新規登録画面（未ログイン時）
   if (viewMode === 'AUTH' || !authUser) {
     if (!authChecked) {
       return (
-        <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center text-sm">
+        <div className="min-h-screen bg-slate-50 text-slate-700 flex items-center justify-center text-sm">
           読み込み中...
         </div>
       );
     }
     return (
-      <div className="min-h-screen bg-slate-950 text-white px-4 py-8">
+      <div className="min-h-screen bg-slate-50 text-slate-900 px-4 py-8">
         <AuthGate
           initialMode={authInitialMode}
           onBackToLp={() => setViewMode('LP')}
@@ -250,27 +247,28 @@ export default function HomePage() {
     );
   }
 
-  // 3. これまで作成した会員ページ（プラン案内 / 自習室ロビー / 学習時間比較＆掲示板）
   return (
-    <div className="min-h-screen bg-slate-950 text-white">
-      <header className="border-b border-slate-800 bg-slate-900/90 sticky top-0 z-10">
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <header className="border-b border-slate-200 bg-white/95 backdrop-blur sticky top-0 z-10 shadow-xs">
         <div className="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => setViewMode('LP')}
-            className="font-extrabold text-base tracking-tight text-left hover:opacity-90"
+            className="font-extrabold text-base tracking-tight text-slate-900 text-left hover:opacity-80 flex items-center gap-2"
             title="トップページ（LP）へ戻る"
           >
-            📚 3人1組オンライン自習室{' '}
-            <span className="text-xs font-normal text-blue-400">税理士試験</span>
+            <span>📚 3人1組オンライン自習室</span>
+            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+              税理士試験
+            </span>
           </button>
           <nav className="flex flex-wrap items-center gap-2 text-xs font-bold">
             <button
               onClick={() => setActiveTab('LOBBY')}
               className={`px-3.5 py-2 rounded-lg transition ${
                 activeTab === 'LOBBY'
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-slate-800 text-slate-300 hover:text-white'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
               }`}
             >
               🚪 自習室ロビー {!isMemberUnlocked && '🔒'}
@@ -280,8 +278,8 @@ export default function HomePage() {
                 onClick={() => setActiveTab('ROOM')}
                 className={`px-3.5 py-2 rounded-lg transition ${
                   activeTab === 'ROOM'
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-slate-800 text-emerald-300'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                 }`}
               >
                 🎥 入室中の部屋へ戻る
@@ -291,15 +289,15 @@ export default function HomePage() {
               onClick={() => setActiveTab('DASHBOARD')}
               className={`px-3.5 py-2 rounded-lg transition ${
                 activeTab === 'DASHBOARD'
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-slate-800 text-slate-300 hover:text-white'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
               }`}
             >
               📊 学習時間比較 ＆ 掲示板 {!isMemberUnlocked && '🔒'}
             </button>
             <button
               onClick={handleLogout}
-              className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white"
+              className="px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-600"
             >
               ログアウト
             </button>
