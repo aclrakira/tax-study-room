@@ -112,214 +112,232 @@ export default function DashboardAndSns({
   const visiblePosts = posts.filter((p) => !blockedUserIds.includes(p.userId));
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
-      {/* 1. 学習時間管理＆合格者平均比較 */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm space-y-6">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <span className="inline-block text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 mb-1.5">
+    <div className="max-w-5xl mx-auto space-y-8">
+      {/* 機能ブロック1：学習時間管理＆合格者平均比較（エメラルドグリーン帯） */}
+      <section className="bg-white border-2 border-emerald-200 border-t-4 border-t-emerald-600 rounded-2xl overflow-hidden shadow-md">
+        <div className="bg-emerald-50/90 border-b border-emerald-200 px-6 py-4 flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-xs font-extrabold px-2.5 py-0.5 rounded bg-emerald-600 text-white">
               {userTitle}
             </span>
-            <h2 className="text-xl font-extrabold text-slate-900">
+            <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
               {userSubject}｜学習時間管理 ＆ 合格者平均比較
             </h2>
           </div>
           <button
             type="button"
+            onMouseEnter={() => setShowStatsHelp(true)}
+            onMouseLeave={() => setShowStatsHelp(false)}
             onClick={() => setShowStatsHelp(!showStatsHelp)}
-            className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-extrabold text-sm flex items-center justify-center shrink-0"
-            title="学習時間比較の解説"
+            className="w-7 h-7 rounded-full bg-white hover:bg-emerald-600 hover:text-white border border-emerald-300 text-emerald-700 font-extrabold text-xs flex items-center justify-center shrink-0 cursor-help"
+            aria-label="学習時間比較の解説"
           >
             ？
           </button>
         </div>
 
-        {showStatsHelp && (
-          <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-xs text-slate-800 space-y-1">
-            <div className="font-extrabold text-blue-800">💡 学習時間比較について</div>
-            <p>・自習室での自動記録に加え、予備校での自習やスキマ時間の勉強も下のフォームから手入力で合算できます。</p>
-            <p>・合格目安時間（{userSubject}：{targetHours}時間）および現時点の合格者平均ペースとリアルタイムで比較できます。</p>
-          </div>
-        )}
-
-        <div className="grid sm:grid-cols-3 gap-4">
-          <div className="bg-blue-50/70 border border-blue-200 rounded-2xl p-4">
-            <div className="text-xs font-bold text-blue-700">あなたの累計学習時間</div>
-            <div className="text-3xl font-extrabold text-slate-900 mt-1">
-              {currentHours} <span className="text-sm font-bold text-slate-600">時間</span>
+        <div className="p-6 sm:p-7 space-y-6">
+          {showStatsHelp && (
+            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-300 text-xs text-slate-800 space-y-1">
+              <div className="font-extrabold text-emerald-800">💡 学習時間比較について</div>
+              <p>・自習室での自動記録に加え、予備校での自習やスキマ時間の勉強も下のフォームから手入力で合算できます。</p>
+              <p>・合格目安時間（{userSubject}：{targetHours}時間）および現時点の合格者平均ペースとリアルタイムで比較できます。</p>
             </div>
-            <div className="text-xs text-slate-500 mt-1">達成率 {progressPct}%</div>
+          )}
+
+          {/* 3つの数値カード（色分け） */}
+          <div className="grid sm:grid-cols-3 gap-4">
+            <div className="bg-blue-50 border-2 border-blue-200 rounded-2xl p-4">
+              <div className="text-xs font-extrabold text-blue-700">あなたの累計学習時間</div>
+              <div className="text-3xl font-extrabold text-slate-900 mt-1">
+                {currentHours} <span className="text-sm font-bold text-slate-600">時間</span>
+              </div>
+              <div className="text-xs font-bold text-blue-700 mt-1">達成率 {progressPct}%</div>
+            </div>
+
+            <div className="bg-emerald-50 border-2 border-emerald-200 rounded-2xl p-4">
+              <div className="text-xs font-extrabold text-emerald-700">現時点の合格者平均ペース</div>
+              <div className="text-3xl font-extrabold text-emerald-700 mt-1">
+                {passerAvgCurrentHours} <span className="text-sm font-bold text-slate-600">時間</span>
+              </div>
+              <div className="text-xs font-bold text-slate-600 mt-1">
+                差：{currentHours - passerAvgCurrentHours >= 0 ? `+${(currentHours - passerAvgCurrentHours).toFixed(1)}` : (currentHours - passerAvgCurrentHours).toFixed(1)} 時間
+              </div>
+            </div>
+
+            <div className="bg-slate-100 border-2 border-slate-300 rounded-2xl p-4">
+              <div className="text-xs font-extrabold text-slate-700">{userSubject} 合格目安ライン</div>
+              <div className="text-3xl font-extrabold text-slate-900 mt-1">
+                {targetHours} <span className="text-sm font-bold text-slate-600">時間</span>
+              </div>
+              <div className="text-xs font-bold text-slate-600 mt-1">
+                残り {Math.max(0, targetHours - currentHours).toFixed(1)} 時間
+              </div>
+            </div>
           </div>
 
-          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4">
-            <div className="text-xs font-bold text-slate-600">現時点の合格者平均ペース</div>
-            <div className="text-3xl font-extrabold text-emerald-600 mt-1">
-              {passerAvgCurrentHours} <span className="text-sm font-bold text-slate-600">時間</span>
+          {/* 進捗バー */}
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
+            <div className="flex justify-between text-xs font-extrabold text-slate-700">
+              <span>合格目安ラインまでの進捗</span>
+              <span className="text-blue-600">{progressPct}%</span>
             </div>
-            <div className="text-xs text-slate-500 mt-1">
-              差：{currentHours - passerAvgCurrentHours >= 0 ? `+${(currentHours - passerAvgCurrentHours).toFixed(1)}` : (currentHours - passerAvgCurrentHours).toFixed(1)} 時間
+            <div className="w-full h-4 bg-slate-200 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-blue-600 to-emerald-500 rounded-full transition-all"
+                style={{ width: `${progressPct}%` }}
+              />
             </div>
           </div>
 
-          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4">
-            <div className="text-xs font-bold text-slate-600">{userSubject} 合格目安ライン</div>
-            <div className="text-3xl font-extrabold text-slate-800 mt-1">
-              {targetHours} <span className="text-sm font-bold text-slate-600">時間</span>
-            </div>
-            <div className="text-xs text-slate-500 mt-1">
-              残り {Math.max(0, targetHours - currentHours).toFixed(1)} 時間
-            </div>
-          </div>
-        </div>
-
-        {/* 進捗バー */}
-        <div className="space-y-2">
-          <div className="flex justify-between text-xs font-bold text-slate-700">
-            <span>合格目安ラインまでの進捗</span>
-            <span>{progressPct}%</span>
-          </div>
-          <div className="w-full h-3.5 bg-slate-200 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-blue-600 rounded-full transition-all"
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
-        </div>
-
-        {/* 自習室以外の学習時間手入力フォーム */}
-        <form
-          onSubmit={handleManualSubmit}
-          className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-wrap items-end gap-3"
-        >
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              自習室以外の学習時間を追加（時間）
-            </label>
-            <input
-              type="number"
-              min={0}
-              max={24}
-              value={manualHours}
-              onChange={(e) => setManualHours(e.target.value)}
-              className="w-24 px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm text-slate-900"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">（分）</label>
-            <input
-              type="number"
-              min={0}
-              max={59}
-              step={5}
-              value={manualMins}
-              onChange={(e) => setManualMins(e.target.value)}
-              className="w-24 px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm text-slate-900"
-            />
-          </div>
-          <button
-            type="submit"
-            className="px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-2xs"
+          {/* 手入力フォーム */}
+          <form
+            onSubmit={handleManualSubmit}
+            className="bg-slate-100 border border-slate-300 rounded-xl p-4 flex flex-wrap items-end gap-3"
           >
-            ＋ 学習時間を記録する
-          </button>
-        </form>
-      </div>
+            <div>
+              <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                自習室以外の学習時間を追加（時間）
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={24}
+                value={manualHours}
+                onChange={(e) => setManualHours(e.target.value)}
+                className="w-24 px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 font-bold"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-extrabold text-slate-700 mb-1">（分）</label>
+              <input
+                type="number"
+                min={0}
+                max={59}
+                step={5}
+                value={manualMins}
+                onChange={(e) => setManualMins(e.target.value)}
+                className="w-24 px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 font-bold"
+              />
+            </div>
+            <button
+              type="submit"
+              className="px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-xs"
+            >
+              ＋ 学習時間を記録する
+            </button>
+          </form>
+        </div>
+      </section>
 
-      {/* 2. 受験生専用掲示板 */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm space-y-5">
-        <div className="flex items-start justify-between gap-3">
+      {/* 機能ブロック2：受験生専用掲示板（インディゴ帯） */}
+      <section className="bg-white border-2 border-indigo-200 border-t-4 border-t-indigo-600 rounded-2xl overflow-hidden shadow-md">
+        <div className="bg-indigo-50/90 border-b border-indigo-200 px-6 py-4 flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-xl font-extrabold text-slate-900">
+            <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
               受験生専用掲示板（学習ログ・振り返り共有）
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-600 mt-0.5">
               同じ目標を持つ受験生だけの安心・クローズドな掲示板です。
             </p>
           </div>
           <button
             type="button"
+            onMouseEnter={() => setShowBoardHelp(true)}
+            onMouseLeave={() => setShowBoardHelp(false)}
             onClick={() => setShowBoardHelp(!showBoardHelp)}
-            className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-extrabold text-sm flex items-center justify-center shrink-0"
-            title="掲示板の解説"
+            className="w-7 h-7 rounded-full bg-white hover:bg-indigo-600 hover:text-white border border-indigo-300 text-indigo-700 font-extrabold text-xs flex items-center justify-center shrink-0 cursor-help"
+            aria-label="掲示板の解説"
           >
             ？
           </button>
         </div>
 
-        {showBoardHelp && (
-          <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-xs text-slate-800 space-y-1">
-            <div className="font-extrabold text-blue-800">💡 受験生専用掲示板の使い方</div>
-            <p>・今日の勉強内容や理論暗記のコツ、答練の振り返りなどを投稿できます。</p>
-            <p>・自分の投稿は右下の「🗑️ 削除する」からいつでも削除できます。</p>
-          </div>
-        )}
+        <div className="p-6 sm:p-7 space-y-5">
+          {showBoardHelp && (
+            <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-slate-800 space-y-1">
+              <div className="font-extrabold text-indigo-800">💡 受験生専用掲示板の使い方</div>
+              <p>・今日の勉強内容や理論暗記のコツ、答練の振り返りなどを投稿できます。</p>
+              <p>・自分の投稿は右下の「🗑️ 削除する」からいつでも削除できます。</p>
+            </div>
+          )}
 
-        <form onSubmit={handleCreatePost} className="space-y-3">
-          <textarea
-            rows={3}
-            value={postText}
-            onChange={(e) => setPostText(e.target.value)}
-            placeholder="今日の積み上げや学習の振り返りを共有しましょう..."
-            className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-blue-600"
-          />
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs"
-            >
-              投稿する
-            </button>
-          </div>
-        </form>
-
-        <div className="space-y-3 pt-2">
-          {visiblePosts.map((post) => {
-            const isMine = post.userId === userId;
-            return (
-              <div
-                key={post.id}
-                className="border border-slate-200 rounded-xl p-4 bg-slate-50/60 space-y-2"
+          {/* 投稿入力エリア */}
+          <form
+            onSubmit={handleCreatePost}
+            className="bg-slate-50 border border-slate-300 rounded-xl p-4 space-y-3"
+          >
+            <textarea
+              rows={3}
+              value={postText}
+              onChange={(e) => setPostText(e.target.value)}
+              placeholder="今日の積み上げや学習の振り返りを共有しましょう..."
+              className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-indigo-600"
+            />
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs shadow-xs"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="font-extrabold text-sm text-slate-900">
-                      {post.userName}
-                    </span>
-                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                      {post.subject}
-                    </span>
+                掲示板に投稿する
+              </button>
+            </div>
+          </form>
+
+          {/* 投稿タイムライン */}
+          <div className="space-y-3 pt-1">
+            {visiblePosts.map((post) => {
+              const isMine = post.userId === userId;
+              return (
+                <div
+                  key={post.id}
+                  className={`border-2 rounded-xl p-4 space-y-2 ${
+                    isMine
+                      ? 'border-indigo-200 bg-indigo-50/40'
+                      : 'border-slate-200 bg-slate-50/80'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-extrabold text-sm text-slate-900">
+                        {post.userName}
+                      </span>
+                      <span className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-blue-600 text-white">
+                        {post.subject}
+                      </span>
+                    </div>
+                    <span className="text-xs font-medium text-slate-500">{post.createdAt}</span>
                   </div>
-                  <span className="text-xs text-slate-400">{post.createdAt}</span>
-                </div>
 
-                <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-wrap">
-                  {post.content}
-                </p>
+                  <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-wrap bg-white border border-slate-200 rounded-lg p-3">
+                    {post.content}
+                  </p>
 
-                <div className="flex justify-end pt-1">
-                  {isMine ? (
-                    <button
-                      type="button"
-                      onClick={() => handleDeletePost(post.id)}
-                      className="text-xs font-bold text-rose-600 hover:text-rose-800"
-                    >
-                      🗑️ 削除する
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => onBlockUser(post.userId)}
-                      className="text-xs text-slate-400 hover:text-slate-700 underline"
-                    >
-                      このユーザーを非表示（ブロック）
-                    </button>
-                  )}
+                  <div className="flex justify-end pt-0.5">
+                    {isMine ? (
+                      <button
+                        type="button"
+                        onClick={() => handleDeletePost(post.id)}
+                        className="text-xs font-extrabold text-rose-600 hover:text-rose-800 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg"
+                      >
+                        🗑️ 削除する
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onBlockUser(post.userId)}
+                        className="text-xs text-slate-500 hover:text-slate-800 underline"
+                      >
+                        このユーザーを非表示（ブロック）
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 }
