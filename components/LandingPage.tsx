@@ -324,7 +324,7 @@ export default function LandingPage({
               SOLUTION｜自走できる環境を1つに集約
             </div>
             <h2 className="text-2xl sm:text-3xl font-extrabold leading-tight text-slate-900 mb-4">
-              意志力に頼らず、毎日机に向かい続けるための「3つの仕組み」
+              意志力に頼らず、毎日勉強し続けるための「3つの仕組み」
             </h2>
             <p className="text-slate-600 text-sm sm:text-base">
               合格に必要な「強制力・客観データ・安全な仲間」を、税理士受験生専用のクローズド空間にすべて揃えました。
