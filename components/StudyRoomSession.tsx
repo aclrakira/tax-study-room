@@ -335,7 +335,7 @@ export default function StudyRoomSession({
     const tweetText =
       `【税理士受験ラボ】${room.subject}\n` +
       `一緒にオンライン自習室で頑張る仲間募集中！（現在${currentCount}名／あと${remainingSeats}名募集📚）\n\n` +
-      `カメラ全体ぼかし＆自動ミュートで集中できます。一緒に電卓叩きませんか？👇\n` +
+      `一緒に電卓叩きませんか？👇\n` +
       `${siteUrl}\n` +
       `#税理士試験 #${room.subject} #オンライン自習室`;
 
