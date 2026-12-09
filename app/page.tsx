@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
+import LandingPage from '@/components/LandingPage';
 import AuthGate from '@/components/AuthGate';
 import SubscriptionGate from '@/components/SubscriptionGate';
 import StudyLobby, { ActiveRoom } from '@/components/StudyLobby';
@@ -11,6 +12,11 @@ import DashboardAndSns from '@/components/DashboardAndSns';
 export default function HomePage() {
   const [authChecked, setAuthChecked] = useState(false);
   const [authUser, setAuthUser] = useState<{ userId: string; email: string } | null>(null);
+
+  // 未登録・登録済みに関わらず最初は 'LP' を表示
+  const [viewMode, setViewMode] = useState<'LP' | 'AUTH' | 'APP'>('LP');
+  const [authInitialMode, setAuthInitialMode] = useState<'LOGIN' | 'SIGNUP'>('LOGIN');
+
   const [activeTab, setActiveTab] = useState<'LOBBY' | 'ROOM' | 'DASHBOARD'>('LOBBY');
 
   const [userProfile, setUserProfile] = useState({
@@ -100,7 +106,9 @@ export default function HomePage() {
   useEffect(() => {
     (async () => {
       try {
-        const { data: { session } } = await supabase.auth.getSession();
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
         if (session?.user) {
           const email = session.user.email || '';
           setAuthUser({ userId: session.user.id, email });
@@ -119,6 +127,7 @@ export default function HomePage() {
   const handleAuthenticated = async (user: { userId: string; email: string }) => {
     setAuthUser(user);
     await loadProfileAndBlocks(user.userId, user.email);
+    setViewMode('APP');
   };
 
   const handleLogout = async () => {
@@ -127,6 +136,7 @@ export default function HomePage() {
     } catch {}
     setAuthUser(null);
     setCurrentRoom(null);
+    setViewMode('LP');
   };
 
   const saveMinutesToDb = async (addedMinutes: number, source: 'ROOM_AUTO' | 'MANUAL') => {
@@ -203,36 +213,64 @@ export default function HomePage() {
     );
   };
 
-  const isMemberUnlocked = userProfile.planStatus === 'TRIAL' || userProfile.planStatus === 'ACTIVE';
+  const isMemberUnlocked =
+    userProfile.planStatus === 'TRIAL' || userProfile.planStatus === 'ACTIVE';
 
-  if (!authChecked) {
+  // 1. 最初に必ずランディングページを表示
+  if (viewMode === 'LP') {
     return (
-      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center text-sm">
-        読み込み中...
-      </div>
+      <LandingPage
+        isLoggedIn={authChecked && Boolean(authUser)}
+        onOpenAuth={(mode) => {
+          setAuthInitialMode(mode);
+          setViewMode('AUTH');
+        }}
+        onEnterApp={() => setViewMode('APP')}
+      />
     );
   }
 
-  if (!authUser) {
+  // 2. ログイン・新規登録画面（未ログイン時）
+  if (viewMode === 'AUTH' || !authUser) {
+    if (!authChecked) {
+      return (
+        <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center text-sm">
+          読み込み中...
+        </div>
+      );
+    }
     return (
       <div className="min-h-screen bg-slate-950 text-white px-4 py-8">
-        <AuthGate onAuthenticated={handleAuthenticated} />
+        <AuthGate
+          initialMode={authInitialMode}
+          onBackToLp={() => setViewMode('LP')}
+          onAuthenticated={handleAuthenticated}
+        />
       </div>
     );
   }
 
+  // 3. これまで作成した会員ページ（プラン案内 / 自習室ロビー / 学習時間比較＆掲示板）
   return (
     <div className="min-h-screen bg-slate-950 text-white">
       <header className="border-b border-slate-800 bg-slate-900/90 sticky top-0 z-10">
         <div className="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="font-extrabold text-base tracking-tight">
-            📚 3人1組オンライン自習室 <span className="text-xs font-normal text-blue-400">税理士試験</span>
-          </div>
+          <button
+            type="button"
+            onClick={() => setViewMode('LP')}
+            className="font-extrabold text-base tracking-tight text-left hover:opacity-90"
+            title="トップページ（LP）へ戻る"
+          >
+            📚 3人1組オンライン自習室{' '}
+            <span className="text-xs font-normal text-blue-400">税理士試験</span>
+          </button>
           <nav className="flex flex-wrap items-center gap-2 text-xs font-bold">
             <button
               onClick={() => setActiveTab('LOBBY')}
               className={`px-3.5 py-2 rounded-lg transition ${
-                activeTab === 'LOBBY' ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300 hover:text-white'
+                activeTab === 'LOBBY'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-slate-800 text-slate-300 hover:text-white'
               }`}
             >
               🚪 自習室ロビー {!isMemberUnlocked && '🔒'}
@@ -241,7 +279,9 @@ export default function HomePage() {
               <button
                 onClick={() => setActiveTab('ROOM')}
                 className={`px-3.5 py-2 rounded-lg transition ${
-                  activeTab === 'ROOM' ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-emerald-300'
+                  activeTab === 'ROOM'
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-slate-800 text-emerald-300'
                 }`}
               >
                 🎥 入室中の部屋へ戻る
@@ -250,7 +290,9 @@ export default function HomePage() {
             <button
               onClick={() => setActiveTab('DASHBOARD')}
               className={`px-3.5 py-2 rounded-lg transition ${
-                activeTab === 'DASHBOARD' ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300 hover:text-white'
+                activeTab === 'DASHBOARD'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-slate-800 text-slate-300 hover:text-white'
               }`}
             >
               📊 学習時間比較 ＆ 掲示板 {!isMemberUnlocked && '🔒'}
@@ -299,7 +341,9 @@ export default function HomePage() {
                 titleBadge: userProfile.titleBadge,
               }}
               blockedUserIds={blockedUserIds}
-              onCompleteAndRecord={(mins) => handleCompleteAndRecord(mins, currentRoom.mode === 'CHAT')}
+              onCompleteAndRecord={(mins) =>
+                handleCompleteAndRecord(mins, currentRoom.mode === 'CHAT')
+              }
               onCancelEntry={handleCancelEntry}
               onBlockUser={handleBlockUser}
             />
