@@ -13,6 +13,14 @@ interface PostItem {
   createdAt: string;
 }
 
+interface LeaderboardRow {
+  userId: string;
+  name: string;
+  title: string;
+  hours: number;
+  isMe: boolean;
+}
+
 interface Props {
   userId: string;
   userName: string;
@@ -52,10 +60,98 @@ export default function DashboardAndSns({
   const [manualHours, setManualHours] = useState('1');
   const [manualMins, setManualMins] = useState('0');
   const [postText, setPostText] = useState('');
+
+  // 解説ポップアップ状態
   const [showStatsHelp, setShowStatsHelp] = useState(false);
+  const [showLbHelp, setShowLbHelp] = useState(false);
   const [showBoardHelp, setShowBoardHelp] = useState(false);
+
+  // リーダーボード状態（実データのみ）
+  const [lbPeriod, setLbPeriod] = useState<'WEEKLY' | 'YEARLY'>('YEARLY');
+  const [lbSubject, setLbSubject] = useState<string>(userSubject);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
+  const [loadingLb, setLoadingLb] = useState(true);
+
+  // 掲示板状態
   const [posts, setPosts] = useState<PostItem[]>([]);
   const [loadingPosts, setLoadingPosts] = useState(true);
+
+  useEffect(() => {
+    setLbSubject(userSubject);
+  }, [userSubject]);
+
+  const fetchLeaderboard = async () => {
+    setLoadingLb(true);
+    try {
+      if (lbPeriod === 'YEARLY') {
+        const { data: users } = await supabase
+          .from('user_profiles')
+          .select('user_id, display_name, title_badge, fiscal_year_minutes')
+          .eq('study_subject', lbSubject)
+          .order('fiscal_year_minutes', { ascending: false })
+          .limit(30);
+
+        const ranked: LeaderboardRow[] = (users || [])
+          .filter((u: any) => !blockedUserIds.includes(u.user_id))
+          .map((u: any) => {
+            const mins =
+              u.user_id === userId && lbSubject === userSubject
+                ? Math.max(u.fiscal_year_minutes || 0, currentTotalMinutes)
+                : u.fiscal_year_minutes || 0;
+            return {
+              userId: u.user_id,
+              name: u.display_name || '受験生',
+              title: u.title_badge || '駆け出し受験生',
+              hours: Math.round((mins / 60) * 10) / 10,
+              isMe: u.user_id === userId,
+            };
+          })
+          .sort((a, b) => b.hours - a.hours)
+          .slice(0, 15);
+
+        setLeaderboard(ranked);
+      } else {
+        // 直近7日間の学習ログを集計
+        const sevenDaysAgo = new Date();
+        sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+        const fromDate = sevenDaysAgo.toISOString().slice(0, 10);
+
+        const { data: logs } = await supabase
+          .from('study_logs')
+          .select('user_id, minutes')
+          .eq('subject', lbSubject)
+          .gte('recorded_date', fromDate);
+
+        const { data: users } = await supabase
+          .from('user_profiles')
+          .select('user_id, display_name, title_badge')
+          .eq('study_subject', lbSubject);
+
+        const minutesMap: Record<string, number> = {};
+        (logs || []).forEach((log: any) => {
+          minutesMap[log.user_id] = (minutesMap[log.user_id] || 0) + (log.minutes || 0);
+        });
+
+        const ranked: LeaderboardRow[] = (users || [])
+          .filter((u: any) => !blockedUserIds.includes(u.user_id))
+          .map((u: any) => ({
+            userId: u.user_id,
+            name: u.display_name || '受験生',
+            title: u.title_badge || '駆け出し受験生',
+            hours: Math.round(((minutesMap[u.user_id] || 0) / 60) * 10) / 10,
+            isMe: u.user_id === userId,
+          }))
+          .sort((a, b) => b.hours - a.hours)
+          .slice(0, 15);
+
+        setLeaderboard(ranked);
+      }
+    } catch {
+      setLeaderboard([]);
+    } finally {
+      setLoadingLb(false);
+    }
+  };
 
   const fetchPosts = async () => {
     setLoadingPosts(true);
@@ -90,6 +186,10 @@ export default function DashboardAndSns({
       setLoadingPosts(false);
     }
   };
+
+  useEffect(() => {
+    fetchLeaderboard();
+  }, [lbPeriod, lbSubject, currentTotalMinutes, blockedUserIds]);
 
   useEffect(() => {
     fetchPosts();
@@ -166,7 +266,7 @@ export default function DashboardAndSns({
 
   return (
     <div className="max-w-5xl mx-auto space-y-8">
-      {/* 機能ブロック1：学習時間管理＆合格者平均比較 */}
+      {/* 機能ブロック1：学習時間管理＆合格者平均比較（エメラルドグリーン帯） */}
       <section className="bg-white border-2 border-emerald-200 border-t-4 border-t-emerald-600 rounded-2xl overflow-hidden shadow-md">
         <div className="bg-emerald-50/90 border-b border-emerald-200 px-6 py-4 flex items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -280,7 +380,151 @@ export default function DashboardAndSns({
         </div>
       </section>
 
-      {/* 機能ブロック2：受験生専用掲示板 */}
+      {/* 機能ブロック2：科目別リーダーボード（アンバー・ゴールド帯） */}
+      <section className="bg-white border-2 border-amber-300 border-t-4 border-t-amber-500 rounded-2xl overflow-hidden shadow-md">
+        <div className="bg-amber-50/90 border-b border-amber-200 px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="text-xs font-extrabold px-2.5 py-0.5 rounded bg-amber-500 text-white">
+              RANKING
+            </span>
+            <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
+              🏆 科目別リーダーボード
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {/* 1週間 / 本年度累計 トグル */}
+            <div className="inline-flex rounded-xl bg-white border border-amber-300 p-0.5 text-xs font-extrabold">
+              <button
+                type="button"
+                onClick={() => setLbPeriod('WEEKLY')}
+                className={`px-3 py-1.5 rounded-lg transition ${
+                  lbPeriod === 'WEEKLY'
+                    ? 'bg-amber-500 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                📅 1週間（直近7日）
+              </button>
+              <button
+                type="button"
+                onClick={() => setLbPeriod('YEARLY')}
+                className={`px-3 py-1.5 rounded-lg transition ${
+                  lbPeriod === 'YEARLY'
+                    ? 'bg-amber-500 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                📈 本年度の累計
+              </button>
+            </div>
+
+            {/* 科目切替セレクト */}
+            <select
+              value={lbSubject}
+              onChange={(e) => setLbSubject(e.target.value)}
+              className="text-xs font-extrabold bg-white border border-amber-300 rounded-xl px-3 py-2 text-slate-800"
+            >
+              {Object.keys(TARGET_HOURS_BY_SUBJECT).map((subj) => (
+                <option key={subj} value={subj}>
+                  {subj}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onMouseEnter={() => setShowLbHelp(true)}
+              onMouseLeave={() => setShowLbHelp(false)}
+              onClick={() => setShowLbHelp(!showLbHelp)}
+              className="w-7 h-7 rounded-full bg-white hover:bg-amber-500 hover:text-white border border-amber-300 text-amber-700 font-extrabold text-xs flex items-center justify-center shrink-0 cursor-help"
+              aria-label="リーダーボードの解説"
+            >
+              ？
+            </button>
+          </div>
+        </div>
+
+        <div className="p-6 space-y-4">
+          {showLbHelp && (
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-xs text-slate-800 space-y-1">
+              <div className="font-extrabold text-amber-900">💡 リーダーボードについて</div>
+              <p>・「1週間（直近7日）」と「本年度の累計」をトグルで切り替えて、同じ科目の受験生同士の学習時間ランキングを確認できます。</p>
+              <p>・実際に会員登録して学習時間を記録したユーザーのみが表示されます。</p>
+            </div>
+          )}
+
+          {loadingLb ? (
+            <div className="text-center py-6 text-xs font-bold text-slate-500">
+              ランキングを集計中...
+            </div>
+          ) : leaderboard.length === 0 ? (
+            <div className="text-center py-8 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-500">
+              「{lbSubject}」の記録ユーザーはまだいません。学習時間を記録するとランキングに表示されます！
+            </div>
+          ) : (
+            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                <thead className="bg-slate-100 border-b border-slate-200 text-slate-600 font-extrabold">
+                  <tr>
+                    <th className="py-3 px-4 w-20">順位</th>
+                    <th className="py-3 px-4">受験生名</th>
+                    <th className="py-3 px-4">称号</th>
+                    <th className="py-3 px-4 text-right">
+                      {lbPeriod === 'WEEKLY' ? '直近7日間の学習時間' : '本年度累計時間'}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {leaderboard.map((row, index) => {
+                    const rank = index + 1;
+                    return (
+                      <tr
+                        key={row.userId}
+                        className={row.isMe ? 'bg-blue-50/80 font-extrabold' : 'bg-white'}
+                      >
+                        <td className="py-3 px-4">
+                          <span
+                            className={`inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-xs font-extrabold ${
+                              rank === 1
+                                ? 'bg-amber-400 text-amber-950'
+                                : rank === 2
+                                ? 'bg-slate-300 text-slate-900'
+                                : rank === 3
+                                ? 'bg-orange-200 text-orange-950'
+                                : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            {rank}位
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-slate-900">
+                          {row.name}
+                          {row.isMe && (
+                            <span className="ml-2 text-[11px] px-2 py-0.5 rounded bg-blue-600 text-white">
+                              あなた
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="text-xs px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700 font-bold">
+                            🏅 {row.title}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono font-extrabold text-emerald-700">
+                          {row.hours.toFixed(1)} 時間
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 機能ブロック3：受験生専用掲示板（インディゴ帯） */}
       <section className="bg-white border-2 border-indigo-200 border-t-4 border-t-indigo-600 rounded-2xl overflow-hidden shadow-md">
         <div className="bg-indigo-50/90 border-b border-indigo-200 px-6 py-4 flex items-center justify-between gap-3">
           <div>
