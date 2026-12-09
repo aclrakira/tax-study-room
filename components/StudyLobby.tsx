@@ -37,7 +37,8 @@ export default function StudyLobby({
   const [selectedMode, setSelectedMode] = useState<'STUDY' | 'CHAT'>('STUDY');
   const [durationMinutes, setDurationMinutes] = useState<number>(60);
   const [customZoomUrl, setCustomZoomUrl] = useState<string>('');
-  const [showHelp, setShowHelp] = useState(false);
+  const [showMatchHelp, setShowMatchHelp] = useState(false);
+  const [showRoomsHelp, setShowRoomsHelp] = useState(false);
 
   const sampleRooms: ActiveRoom[] = [
     {
@@ -127,188 +128,243 @@ export default function StudyLobby({
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      {/* メインマッチングカード */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm relative">
-        <div className="flex items-start justify-between gap-3 mb-4">
-          <div>
-            <span className="inline-block text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 mb-2">
-              同科目優先マッチング
+    <div className="max-w-4xl mx-auto space-y-8">
+      {/* 機能ブロック1：ルームマッチング作成枠（ブルーヘッダー） */}
+      <section className="bg-white border-2 border-blue-200 border-t-4 border-t-blue-600 rounded-2xl overflow-hidden shadow-md">
+        <div className="bg-blue-50/90 border-b border-blue-200 px-6 py-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="text-xs font-extrabold px-2.5 py-0.5 rounded bg-blue-600 text-white">
+              STEP 1
             </span>
-            <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900">
-              3人1組オンライン自習室 ロビー
+            <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
+              3人1組オンライン自習室 マッチング・入室
             </h2>
           </div>
           <button
             type="button"
-            onClick={() => setShowHelp(!showHelp)}
-            className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-extrabold text-sm flex items-center justify-center shrink-0"
-            title="自習室の使い方解説"
+            onMouseEnter={() => setShowMatchHelp(true)}
+            onMouseLeave={() => setShowMatchHelp(false)}
+            onClick={() => setShowMatchHelp(!showMatchHelp)}
+            className="w-7 h-7 rounded-full bg-white hover:bg-blue-600 hover:text-white border border-blue-300 text-blue-700 font-extrabold text-xs flex items-center justify-center shrink-0 transition cursor-help"
+            aria-label="マッチング機能の解説"
           >
             ？
           </button>
         </div>
 
-        {showHelp && (
-          <div className="mb-5 p-4 rounded-xl bg-blue-50 border border-blue-200 text-xs sm:text-sm text-slate-800 space-y-1.5 leading-relaxed">
-            <div className="font-extrabold text-blue-800">💡 オンライン自習室の使い方</div>
-            <p>・<strong>自習部屋：</strong>入室後に「今回の目標宣言」を入力するとZoom入室ボタンが有効になります。退室時に振り返りを記録すると学習時間が自動加算されます。</p>
-            <p>・<strong>雑談部屋：</strong>勉強の合間の息抜きや情報交換用です。目標宣言・振り返りなしで気軽に入退室できます（学習時間には加算されません）。</p>
-          </div>
-        )}
-
-        <div className="grid sm:grid-cols-2 gap-3 mb-5">
-          <button
-            type="button"
-            onClick={() => setSelectedMode('STUDY')}
-            className={`p-4 rounded-xl border-2 text-left transition ${
-              selectedMode === 'STUDY'
-                ? 'border-blue-600 bg-blue-50/60'
-                : 'border-slate-200 bg-white hover:bg-slate-50'
-            }`}
-          >
-            <div className="font-extrabold text-sm text-slate-900">
-              📚 集中自習部屋（3人1組・自動時間記録）
+        <div className="p-6 sm:p-7 space-y-5">
+          {showMatchHelp && (
+            <div className="p-4 rounded-xl bg-blue-50 border border-blue-300 text-xs sm:text-sm text-slate-800 space-y-1.5 leading-relaxed">
+              <div className="font-extrabold text-blue-800">💡 オンライン自習室の使い方</div>
+              <p>・<strong>自習部屋：</strong>入室後に「今回の目標宣言」を入力するとZoom入室ボタンが有効になります。退室時に振り返りを記録すると学習時間が自動加算されます。</p>
+              <p>・<strong>雑談部屋：</strong>勉強の合間の息抜きや情報交換用です。目標宣言・振り返りなしで気軽に入退室できます（学習時間には加算されません）。</p>
             </div>
-            <p className="text-xs text-slate-600 mt-1">
-              目標宣言＋振り返りシステム付き。退室時に学習時間が自動記録されます。
-            </p>
-          </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setSelectedMode('CHAT')}
-            className={`p-4 rounded-xl border-2 text-left transition ${
-              selectedMode === 'CHAT'
-                ? 'border-emerald-600 bg-emerald-50/60'
-                : 'border-slate-200 bg-white hover:bg-slate-50'
-            }`}
-          >
-            <div className="font-extrabold text-sm text-slate-900">
-              ☕ 休憩・雑談部屋（宣言なしで自由入退室）
-            </div>
-            <p className="text-xs text-slate-600 mt-1">
-              勉強の合間の息抜き・情報交換用ルームです（目標宣言・振り返り不要）。
-            </p>
-          </button>
-        </div>
-
-        <div className="grid sm:grid-cols-2 gap-4 mb-6">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              1コマの予定時間
-            </label>
-            <select
-              value={durationMinutes}
-              onChange={(e) => setDurationMinutes(Number(e.target.value))}
-              className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm text-slate-900"
+          <div className="grid sm:grid-cols-2 gap-4">
+            <button
+              type="button"
+              onClick={() => setSelectedMode('STUDY')}
+              className={`p-4 rounded-xl border-2 text-left transition ${
+                selectedMode === 'STUDY'
+                  ? 'border-blue-600 bg-blue-50 shadow-xs'
+                  : 'border-slate-200 bg-slate-50 hover:bg-white'
+              }`}
             >
-              <option value={30}>30分（スキマ時間集中）</option>
-              <option value={50}>50分（ポモドーロ1セット）</option>
-              <option value={60}>60分（標準1コマ）</option>
-              <option value={90}>90分（答練・総合問題演習）</option>
-              <option value={120}>120分（本試験形式通し演習）</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              自習室用 Zoom URL（任意・空欄時は標準ルーム）
-            </label>
-            <input
-              type="url"
-              value={customZoomUrl}
-              onChange={(e) => setCustomZoomUrl(e.target.value)}
-              placeholder="https://zoom.us/j/..."
-              className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm text-slate-900"
-            />
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleQuickMatch}
-          className="w-full py-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-base shadow-sm transition"
-        >
-          {selectedMode === 'STUDY'
-            ? `「${userSubject}」の3人1組自習室へ入室する →`
-            : '休憩・雑談ルームへ入室する →'}
-        </button>
-      </div>
-
-      {/* 稼働中のルーム一覧 */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
-        <h3 className="text-base font-extrabold text-slate-900">
-          現在入室可能なルーム一覧
-        </h3>
-        <div className="grid md:grid-cols-2 gap-4">
-          {sampleRooms.map((room) => {
-            const visibleMembers = room.members.filter(
-              (m) => !blockedUserIds.includes(m.userId)
-            );
-            return (
-              <div
-                key={room.id}
-                className="border border-slate-200 rounded-xl p-4 bg-slate-50/70 flex flex-col justify-between gap-4"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <span
-                      className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                        room.mode === 'STUDY'
-                          ? 'bg-blue-100 text-blue-800'
-                          : 'bg-emerald-100 text-emerald-800'
-                      }`}
-                    >
-                      {room.mode === 'STUDY' ? '集中自習' : '雑談ルーム'}
-                    </span>
-                    <span className="text-xs font-bold text-slate-500">
-                      定員 {visibleMembers.length} / 3名
-                    </span>
-                  </div>
-                  <div className="font-extrabold text-slate-900 text-sm mb-2">
-                    {room.title}
-                  </div>
-                  <div className="space-y-1.5">
-                    {visibleMembers.map((m) => (
-                      <div
-                        key={m.userId}
-                        className="text-xs bg-white border border-slate-200 rounded-lg p-2 text-slate-700"
-                      >
-                        <div className="font-bold text-slate-900">{m.displayName}</div>
-                        {m.goalText && (
-                          <div className="text-[11px] text-slate-500 mt-0.5">
-                            目標: {m.goalText}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    onJoinRoom({
-                      ...room,
-                      members: [
-                        ...visibleMembers,
-                        {
-                          userId,
-                          displayName: userName,
-                          studySubject: userSubject,
-                        },
-                      ],
-                    })
-                  }
-                  className="w-full py-2.5 rounded-xl bg-white hover:bg-blue-50 border border-blue-600 text-blue-600 font-bold text-xs transition"
-                >
-                  このルームに参加する
-                </button>
+              <div className="flex items-center justify-between mb-1">
+                <span className="font-extrabold text-sm text-slate-900">
+                  📚 集中自習部屋（3人1組）
+                </span>
+                {selectedMode === 'STUDY' && (
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-600 text-white">
+                    選択中
+                  </span>
+                )}
               </div>
-            );
-          })}
+              <p className="text-xs text-slate-600 leading-relaxed">
+                目標宣言＋振り返りシステム付き。退室時に学習時間が自動記録されます。
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSelectedMode('CHAT')}
+              className={`p-4 rounded-xl border-2 text-left transition ${
+                selectedMode === 'CHAT'
+                  ? 'border-emerald-600 bg-emerald-50 shadow-xs'
+                  : 'border-slate-200 bg-slate-50 hover:bg-white'
+              }`}
+            >
+              <div className="flex items-center justify-between mb-1">
+                <span className="font-extrabold text-sm text-slate-900">
+                  ☕ 休憩・雑談部屋
+                </span>
+                {selectedMode === 'CHAT' && (
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white">
+                    選択中
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                勉強の合間の息抜き・情報交換用ルームです（目標宣言・振り返り不要）。
+              </p>
+            </button>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-4 bg-slate-50 border border-slate-200 rounded-xl p-4">
+            <div>
+              <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
+                1コマの予定時間
+              </label>
+              <select
+                value={durationMinutes}
+                onChange={(e) => setDurationMinutes(Number(e.target.value))}
+                className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 font-medium"
+              >
+                <option value={30}>30分（スキマ時間集中）</option>
+                <option value={50}>50分（ポモドーロ1セット）</option>
+                <option value={60}>60分（標準1コマ）</option>
+                <option value={90}>90分（答練・総合問題演習）</option>
+                <option value={120}>120分（本試験形式通し演習）</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
+                自習室用 Zoom URL（任意・空欄時は標準ルーム）
+              </label>
+              <input
+                type="url"
+                value={customZoomUrl}
+                onChange={(e) => setCustomZoomUrl(e.target.value)}
+                placeholder="https://zoom.us/j/..."
+                className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm text-slate-900"
+              />
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleQuickMatch}
+            className={`w-full py-4 rounded-xl text-white font-extrabold text-base shadow-md transition ${
+              selectedMode === 'STUDY'
+                ? 'bg-blue-600 hover:bg-blue-700'
+                : 'bg-emerald-600 hover:bg-emerald-700'
+            }`}
+          >
+            {selectedMode === 'STUDY'
+              ? `「${userSubject}」の3人1組自習室へ入室する →`
+              : '休憩・雑談ルームへ入室する →'}
+          </button>
         </div>
-      </div>
+      </section>
+
+      {/* 機能ブロック2：現在入室可能なルーム一覧（インディゴヘッダー） */}
+      <section className="bg-white border-2 border-indigo-200 border-t-4 border-t-indigo-600 rounded-2xl overflow-hidden shadow-md">
+        <div className="bg-indigo-50/90 border-b border-indigo-200 px-6 py-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="text-xs font-extrabold px-2.5 py-0.5 rounded bg-indigo-600 text-white">
+              STEP 2
+            </span>
+            <h3 className="text-base sm:text-lg font-extrabold text-slate-900">
+              現在入室可能なルーム一覧（空き枠参加）
+            </h3>
+          </div>
+          <button
+            type="button"
+            onMouseEnter={() => setShowRoomsHelp(true)}
+            onMouseLeave={() => setShowRoomsHelp(false)}
+            onClick={() => setShowRoomsHelp(!showRoomsHelp)}
+            className="w-7 h-7 rounded-full bg-white hover:bg-indigo-600 hover:text-white border border-indigo-300 text-indigo-700 font-extrabold text-xs flex items-center justify-center shrink-0 transition cursor-help"
+            aria-label="ルーム一覧の解説"
+          >
+            ？
+          </button>
+        </div>
+
+        <div className="p-6 space-y-4">
+          {showRoomsHelp && (
+            <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-slate-800">
+              すでに他の受験生が待機・学習中のルームに途中参加できます。ブロック済みのユーザーがいる部屋は自動で除外されます。
+            </div>
+          )}
+
+          <div className="grid md:grid-cols-2 gap-4">
+            {sampleRooms.map((room) => {
+              const visibleMembers = room.members.filter(
+                (m) => !blockedUserIds.includes(m.userId)
+              );
+              const isStudy = room.mode === 'STUDY';
+              return (
+                <div
+                  key={room.id}
+                  className={`border-2 rounded-xl p-4 flex flex-col justify-between gap-4 ${
+                    isStudy
+                      ? 'border-blue-200 bg-blue-50/40'
+                      : 'border-emerald-200 bg-emerald-50/40'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span
+                        className={`text-[11px] font-extrabold px-2.5 py-0.5 rounded-full text-white ${
+                          isStudy ? 'bg-blue-600' : 'bg-emerald-600'
+                        }`}
+                      >
+                        {isStudy ? '集中自習' : '雑談ルーム'}
+                      </span>
+                      <span className="text-xs font-extrabold text-slate-700 bg-white px-2.5 py-0.5 rounded-full border border-slate-200">
+                        定員 {visibleMembers.length} / 3名
+                      </span>
+                    </div>
+                    <div className="font-extrabold text-slate-900 text-sm mb-2.5">
+                      {room.title}
+                    </div>
+                    <div className="space-y-2">
+                      {visibleMembers.map((m) => (
+                        <div
+                          key={m.userId}
+                          className="text-xs bg-white border border-slate-200 rounded-lg p-2.5 text-slate-700 shadow-2xs"
+                        >
+                          <div className="font-bold text-slate-900">{m.displayName}</div>
+                          {m.goalText && (
+                            <div className="text-[11px] text-slate-600 mt-0.5">
+                              目標: {m.goalText}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onJoinRoom({
+                        ...room,
+                        members: [
+                          ...visibleMembers,
+                          {
+                            userId,
+                            displayName: userName,
+                            studySubject: userSubject,
+                          },
+                        ],
+                      })
+                    }
+                    className={`w-full py-2.5 rounded-xl font-extrabold text-xs transition text-white shadow-2xs ${
+                      isStudy
+                        ? 'bg-blue-600 hover:bg-blue-700'
+                        : 'bg-emerald-600 hover:bg-emerald-700'
+                    }`}
+                  >
+                    このルームに参加する
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
