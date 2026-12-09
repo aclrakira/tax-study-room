@@ -36,7 +36,51 @@ interface EntrantPreview {
   roomId: string;
 }
 
-const CORE_HOURS = [20, 21, 22];
+const WEEKDAY_CORE_HOURS = [20, 21, 22];
+const HOLIDAY_DAYTIME_HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
+const HOLIDAY_ALL_CORE_HOURS = [...HOLIDAY_DAYTIME_HOURS, ...WEEKDAY_CORE_HOURS];
+
+// 日本の土日・祝日判定
+function isHolidayOrWeekend(date: Date): boolean {
+  const day = date.getDay();
+  if (day === 0 || day === 6) return true; // 日曜・土曜
+
+  const y = date.getFullYear();
+  const m = date.getMonth() + 1;
+  const d = date.getDate();
+
+  // 固定祝日
+  const fixedHolidays = [
+    '1-1',   // 元日
+    '2-11',  // 建国記念の日
+    '2-23',  // 天皇誕生日
+    '4-29',  // 昭和の日
+    '5-3',   // 憲法記念日
+    '5-4',   // みどりの日
+    '5-5',   // こどもの日
+    '8-11',  // 山の日
+    '11-3',  // 文化の日
+    '11-23', // 勤労感謝の日
+  ];
+  if (fixedHolidays.includes(`${m}-${d}`)) return true;
+
+  // ハッピーマンデー（第N月曜日）
+  const nthMonday = Math.floor((d - 1) / 7) + 1;
+  if (day === 1) {
+    if (m === 1 && nthMonday === 2) return true;  // 成人の日
+    if (m === 7 && nthMonday === 3) return true;  // 海の日
+    if (m === 9 && nthMonday === 3) return true;  // 敬老の日
+    if (m === 10 && nthMonday === 2) return true; // スポーツの日
+  }
+
+  // 春分の日・秋分の日（簡易計算）
+  const vernalEquinox = Math.floor(20.8431 + 0.242194 * (y - 1980) - Math.floor((y - 1980) / 4));
+  const autumnalEquinox = Math.floor(23.2488 + 0.242194 * (y - 1980) - Math.floor((y - 1980) / 4));
+  if (m === 3 && d === vernalEquinox) return true;
+  if (m === 9 && d === autumnalEquinox) return true;
+
+  return false;
+}
 
 function pad2(n: number) {
   return String(n).padStart(2, '0');
@@ -79,6 +123,13 @@ function getScheduleInfo(now: Date) {
   const breakStart = new Date(currHourStart.getTime() + 50 * 60 * 1000);
   const breakEnd = nextHourStart;
 
+  const isHoliday = isHolidayOrWeekend(targetStart);
+  const targetHour = targetStart.getHours();
+  const isCoreTime = isHoliday
+    ? HOLIDAY_ALL_CORE_HOURS.includes(targetHour)
+    : WEEKDAY_CORE_HOURS.includes(targetHour);
+  const isHolidayDaytime = isHoliday && HOLIDAY_DAYTIME_HOURS.includes(targetHour);
+
   return {
     targetStart,
     targetEnd,
@@ -90,6 +141,9 @@ function getScheduleInfo(now: Date) {
     isBreakChatOpen,
     breakStart,
     breakEnd,
+    isHoliday,
+    isCoreTime,
+    isHolidayDaytime,
   };
 }
 
@@ -236,7 +290,6 @@ export default function StudyLobby({
         activeParts = parts || [];
       }
 
-      // すでにこの回に予約済みの場合はその待機・自習室へ移動
       const alreadyMine = activeParts.find((p: any) => p.user_id === userId);
       if (alreadyMine) {
         const myRoom = rooms.find((r: any) => r.id === alreadyMine.room_id);
@@ -273,7 +326,6 @@ export default function StudyLobby({
         };
       });
 
-      // 空き枠（3人未満）から同科目優先でマッチング
       const openStates = roomStates.filter((s) => s.count < 3);
       const chosen =
         openStates.find((s) => s.room.subject === userSubject && s.count === 2) ||
@@ -360,7 +412,7 @@ export default function StudyLobby({
           },
         ];
 
-        // 4人・7人などの端数発生時は 3+1 → 2+2 に自動再編成して1人ぼっちを防止
+        // 端数発生時は 3+1 → 2+2 に自動再編成して1人ぼっちを防止
         const fullRoomState = roomStates.find((s) => s.count === 3);
         if (fullRoomState) {
           const movableMember =
@@ -530,7 +582,6 @@ export default function StudyLobby({
   const startHourStr = `${pad2(schedule.targetStart.getHours())}:00`;
   const endHourStr = `${pad2(schedule.targetEnd.getHours())}:50`;
   const lateLimitStr = `${pad2(schedule.lateDeadline.getHours())}:05`;
-  const isCoreTime = CORE_HOURS.includes(schedule.targetStart.getHours());
 
   const entrantCount = entrants.length;
   const remainder = entrantCount % 3;
@@ -546,11 +597,15 @@ export default function StudyLobby({
             <span className="text-xs font-extrabold px-2.5 py-0.5 rounded bg-blue-600 text-white">
               ⏰ 毎時00分一斉スタート制（50分自習＋10分振り返り）
             </span>
-            {isCoreTime && (
-              <span className="text-xs font-extrabold px-2.5 py-0.5 rounded bg-amber-500 text-white">
-                🔥 集中コアタイム（20:00 / 21:00 / 22:00）
+            {schedule.isHolidayDaytime ? (
+              <span className="text-xs font-extrabold px-2.5 py-0.5 rounded bg-orange-500 text-white">
+                ☀️ 休日・日中集中開催枠（08:00〜22:00 毎時開催）
               </span>
-            )}
+            ) : schedule.isCoreTime ? (
+              <span className="text-xs font-extrabold px-2.5 py-0.5 rounded bg-amber-500 text-white">
+                🔥 夜間集中コアタイム（20:00 / 21:00 / 22:00）
+              </span>
+            ) : null}
             {schedule.isLateWindow ? (
               <span className="text-xs font-extrabold px-2.5 py-0.5 rounded bg-emerald-600 text-white">
                 ⚡ 開催中・遅刻入室受付中（{lateLimitStr}まで）
@@ -579,7 +634,7 @@ export default function StudyLobby({
             <div className="p-4 rounded-xl bg-blue-50 border border-blue-300 text-xs sm:text-sm text-slate-800 space-y-1.5 leading-relaxed">
               <div className="font-extrabold text-blue-800">💡 毎時00分スタート・事前予約制の仕組み</div>
               <p>・利用者の分散を防ぐため、ルームは<strong>毎時00分ちょうどに一斉スタート・50分に一斉終了</strong>します（遅刻入室は05分まで）。</p>
-              <p>・事前に予約（エントリー）すると待機室へ入室して目標宣言を入力でき、00分になると同時に映像自習が始まります。</p>
+              <p>・<strong>土日祝（休日）は日中（08:00〜19:00）も夜間（20:00〜22:00）も毎時00分から50分刻みで終日開催</strong>しています。</p>
               <p>・同科目優先で2〜3人1組に自動振り分け（4人集まった場合は2人×2に自動分割され、1人ぼっちになりません）。</p>
             </div>
           )}
@@ -691,7 +746,9 @@ export default function StudyLobby({
         <section className="md:col-span-7 bg-white border-2 border-amber-200 border-t-4 border-t-amber-500 rounded-2xl overflow-hidden shadow-md">
           <div className="bg-amber-50/90 border-b border-amber-200 px-6 py-3.5 flex items-center justify-between gap-2">
             <h3 className="font-extrabold text-base text-slate-900">
-              🗓️ 時間割と集中コアタイム
+              {schedule.isHoliday
+                ? '☀️ 休日（土日祝）終日開催スケジュール'
+                : '🗓️ 時間割と集中コアタイム'}
             </h3>
             <button
               type="button"
@@ -707,33 +764,76 @@ export default function StudyLobby({
 
           <div className="p-6 space-y-4">
             {showScheduleHelp && (
-              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-slate-800">
-                人が集まりやすい「20:00 / 21:00 / 22:00」を集中コアタイムとして推奨しています。どの時間帯も毎時00分スタート・50分終了の共通サイクルで進行します。
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-slate-800 space-y-1">
+                <p>・<strong>土日祝（休日）：</strong>日中（08:00〜19:00）および夜間（20:00〜22:00）まで、毎時00分〜50分の自習室が終日開催されます。</p>
+                <p>・<strong>平日：</strong>毎時00分〜50分の開催に加え、20:00 / 21:00 / 22:00 を夜間集中コアタイムとして推奨しています。</p>
               </div>
             )}
 
-            <div className="grid grid-cols-3 gap-2.5 text-center text-xs">
-              {CORE_HOURS.map((h) => {
-                const active = schedule.targetStart.getHours() === h;
-                return (
-                  <div
-                    key={h}
-                    className={`p-3 rounded-xl border-2 font-extrabold ${
-                      active
-                        ? 'bg-amber-50 border-amber-500 text-amber-900'
-                        : 'bg-slate-50 border-slate-200 text-slate-700'
-                    }`}
-                  >
-                    <div>🔥 {pad2(h)}:00〜{pad2(h)}:50</div>
-                    <div className="text-[10px] text-slate-500 font-bold mt-0.5">
-                      夜間集中コアタイム
-                    </div>
+            {schedule.isHoliday ? (
+              <div className="grid grid-cols-3 gap-2.5 text-center text-xs">
+                <div
+                  className={`p-3 rounded-xl border-2 font-extrabold ${
+                    schedule.targetStart.getHours() >= 8 && schedule.targetStart.getHours() <= 12
+                      ? 'bg-orange-50 border-orange-500 text-orange-950'
+                      : 'bg-slate-50 border-slate-200 text-slate-700'
+                  }`}
+                >
+                  <div>🌅 08:00〜12:50</div>
+                  <div className="text-[10px] text-slate-500 font-bold mt-0.5">
+                    午前・毎時00分開催
                   </div>
-                );
-              })}
-            </div>
+                </div>
+                <div
+                  className={`p-3 rounded-xl border-2 font-extrabold ${
+                    schedule.targetStart.getHours() >= 13 && schedule.targetStart.getHours() <= 18
+                      ? 'bg-orange-50 border-orange-500 text-orange-950'
+                      : 'bg-slate-50 border-slate-200 text-slate-700'
+                  }`}
+                >
+                  <div>☀️ 13:00〜18:50</div>
+                  <div className="text-[10px] text-slate-500 font-bold mt-0.5">
+                    午後・毎時00分開催
+                  </div>
+                </div>
+                <div
+                  className={`p-3 rounded-xl border-2 font-extrabold ${
+                    schedule.targetStart.getHours() >= 19 && schedule.targetStart.getHours() <= 22
+                      ? 'bg-amber-50 border-amber-500 text-amber-950'
+                      : 'bg-slate-50 border-slate-200 text-slate-700'
+                  }`}
+                >
+                  <div>🔥 19:00〜22:50</div>
+                  <div className="text-[10px] text-slate-500 font-bold mt-0.5">
+                    夜間・毎時00分開催
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-2.5 text-center text-xs">
+                {WEEKDAY_CORE_HOURS.map((h) => {
+                  const active = schedule.targetStart.getHours() === h;
+                  return (
+                    <div
+                      key={h}
+                      className={`p-3 rounded-xl border-2 font-extrabold ${
+                        active
+                          ? 'bg-amber-50 border-amber-500 text-amber-900'
+                          : 'bg-slate-50 border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      <div>🔥 {pad2(h)}:00〜{pad2(h)}:50</div>
+                      <div className="text-[10px] text-slate-500 font-bold mt-0.5">
+                        夜間集中コアタイム
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             <ul className="text-xs text-slate-700 space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-4">
+              <li>・<strong>休日の日中：</strong> 休日は日中（08:00〜）から夜まで毎時00分スタートでいつでも開催</li>
               <li>・<strong>毎時 05分〜59分：</strong> 事前予約受付＆待機室での目標宣言（50分で終わる量を宣言）</li>
               <li>・<strong>毎時 00分〜50分：</strong> 50分間の集中自習（遅刻入室は<strong>05分</strong>まで受付）</li>
               <li>・<strong>毎時 50分〜00分：</strong> 一斉に振り返り入力（完了で50分記録）＆10分間休憩</li>
