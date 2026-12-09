@@ -18,6 +18,14 @@ export default function HomePage() {
 
   const [activeTab, setActiveTab] = useState<'LOBBY' | 'ROOM' | 'DASHBOARD'>('LOBBY');
 
+  // 自習終了直後に表示する X（Twitter）シェア結果モーダル
+  const [completedResult, setCompletedResult] = useState<{
+    studiedMinutes: number;
+    totalMinutesAfter: number;
+    subject: string;
+    reflectionSummary: string;
+  } | null>(null);
+
   const [userProfile, setUserProfile] = useState({
     userId: '',
     email: '',
@@ -174,15 +182,49 @@ export default function HomePage() {
         recorded_date: today,
       });
     } catch {}
+
+    return nextTotal;
   };
 
-  const handleCompleteAndRecord = async (studiedMinutes: number, isChatRoom = false) => {
+  const handleCompleteAndRecord = async (
+    studiedMinutes: number,
+    isChatRoom = false,
+    reflectionSummary = ''
+  ) => {
     if (!isChatRoom) {
-      await saveMinutesToDb(studiedMinutes, 'ROOM_AUTO');
-      alert(`お疲れさまでした！今回の自習時間（${studiedMinutes}分）を自動記録しました。`);
+      const nextTotal = await saveMinutesToDb(studiedMinutes, 'ROOM_AUTO');
+      setCompletedResult({
+        studiedMinutes,
+        totalMinutesAfter: nextTotal,
+        subject: userProfile.studySubject,
+        reflectionSummary,
+      });
     }
     setCurrentRoom(null);
     setActiveTab(isChatRoom ? 'LOBBY' : 'DASHBOARD');
+  };
+
+  const handleShareResultOnTwitter = () => {
+    if (!completedResult) return;
+    const totalHours = (Math.round((completedResult.totalMinutesAfter / 60) * 10) / 10).toFixed(1);
+    const siteUrl =
+      typeof window !== 'undefined'
+        ? window.location.origin
+        : 'https://tax-study-room.vercel.app';
+
+    const summaryLine = completedResult.reflectionSummary
+      ? `\n振り返り：${completedResult.reflectionSummary}`
+      : '';
+
+    const tweetText =
+      `【${completedResult.subject}】オンライン自習室で${completedResult.studiedMinutes}分の集中自習を完了しました！🔥` +
+      summaryLine +
+      `\n本年度累計：${totalHours}時間達成📈` +
+      `\n\n3人1組の心地よい強制力で毎日机に向かえる税理士受験生専用自習室👇\n` +
+      `${siteUrl}\n#税理士試験 #${completedResult.subject} #勉強記録`;
+
+    const intentUrl = `https://x.com/intent/tweet?text=${encodeURIComponent(tweetText)}`;
+    window.open(intentUrl, '_blank', 'noopener,noreferrer');
   };
 
   const handleCancelEntry = () => {
@@ -339,8 +381,8 @@ export default function HomePage() {
                 titleBadge: userProfile.titleBadge,
               }}
               blockedUserIds={blockedUserIds}
-              onCompleteAndRecord={(mins) =>
-                handleCompleteAndRecord(mins, currentRoom.mode === 'CHAT')
+              onCompleteAndRecord={(mins, summary) =>
+                handleCompleteAndRecord(mins, currentRoom.mode === 'CHAT', summary)
               }
               onCancelEntry={handleCancelEntry}
               onBlockUser={handleBlockUser}
@@ -361,6 +403,58 @@ export default function HomePage() {
           )}
         </SubscriptionGate>
       </main>
+
+      {/* 自習終了直後に自動表示される結果＆X（Twitter）投稿モーダル */}
+      {completedResult && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-40">
+          <div className="bg-white border-2 border-blue-500 rounded-3xl max-w-md w-full overflow-hidden shadow-2xl text-slate-900">
+            <div className="bg-gradient-to-r from-blue-600 to-emerald-600 text-white px-6 py-5 text-center">
+              <div className="text-xs font-extrabold tracking-wider opacity-90">
+                SESSION COMPLETED
+              </div>
+              <h3 className="text-xl font-extrabold mt-1">
+                🎉 お疲れさまでした！学習を記録しました
+              </h3>
+            </div>
+
+            <div className="p-6 space-y-5">
+              <div className="bg-slate-50 border-2 border-slate-200 rounded-2xl p-4 text-center space-y-1">
+                <div className="text-xs font-extrabold text-blue-600">
+                  科目：{completedResult.subject}
+                </div>
+                <div className="text-3xl font-extrabold text-slate-900">
+                  +{completedResult.studiedMinutes} 分 達成！
+                </div>
+                <div className="text-xs font-bold text-emerald-700">
+                  本年度累計：{(Math.round((completedResult.totalMinutesAfter / 60) * 10) / 10).toFixed(1)} 時間
+                </div>
+                {completedResult.reflectionSummary && (
+                  <div className="text-xs text-slate-600 pt-1">
+                    {completedResult.reflectionSummary}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleShareResultOnTwitter}
+                className="w-full py-4 rounded-xl bg-slate-900 hover:bg-black text-white font-extrabold text-sm shadow-md transition flex items-center justify-center gap-2"
+              >
+                <span className="text-base">𝕏</span>
+                <span>結果とサイトリンクを X（Twitter）に投稿する</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCompletedResult(null)}
+                className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition"
+              >
+                投稿せずに閉じる
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
