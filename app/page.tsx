@@ -231,13 +231,13 @@ export default function HomePage() {
   if (viewMode === 'AUTH' || !authUser) {
     if (!authChecked) {
       return (
-        <div className="min-h-screen bg-slate-50 text-slate-700 flex items-center justify-center text-sm">
+        <div className="min-h-screen bg-slate-100 text-slate-700 flex items-center justify-center text-sm">
           読み込み中...
         </div>
       );
     }
     return (
-      <div className="min-h-screen bg-slate-50 text-slate-900 px-4 py-8">
+      <div className="min-h-screen bg-slate-100 text-slate-900 px-4 py-8">
         <AuthGate
           initialMode={authInitialMode}
           onBackToLp={() => setViewMode('LP')}
@@ -248,8 +248,8 @@ export default function HomePage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white/95 backdrop-blur sticky top-0 z-10 shadow-xs">
+    <div className="min-h-screen bg-slate-100 text-slate-900">
+      <header className="border-b-2 border-slate-200 bg-white sticky top-0 z-10 shadow-xs">
         <div className="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
@@ -258,7 +258,7 @@ export default function HomePage() {
             title="トップページ（LP）へ戻る"
           >
             <span>📚 3人1組オンライン自習室</span>
-            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-600 text-white">
               税理士試験
             </span>
           </button>
@@ -268,7 +268,7 @@ export default function HomePage() {
               className={`px-3.5 py-2 rounded-lg transition ${
                 activeTab === 'LOBBY'
                   ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  : 'bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200'
               }`}
             >
               🚪 自習室ロビー {!isMemberUnlocked && '🔒'}
@@ -279,7 +279,7 @@ export default function HomePage() {
                 className={`px-3.5 py-2 rounded-lg transition ${
                   activeTab === 'ROOM'
                     ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    : 'bg-emerald-50 text-emerald-800 border border-emerald-300'
                 }`}
               >
                 🎥 入室中の部屋へ戻る
@@ -290,14 +290,14 @@ export default function HomePage() {
               className={`px-3.5 py-2 rounded-lg transition ${
                 activeTab === 'DASHBOARD'
                   ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  : 'bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200'
               }`}
             >
               📊 学習時間比較 ＆ 掲示板 {!isMemberUnlocked && '🔒'}
             </button>
             <button
               onClick={handleLogout}
-              className="px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-600"
+              className="px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-600"
             >
               ログアウト
             </button>
