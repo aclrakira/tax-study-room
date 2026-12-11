@@ -43,17 +43,19 @@ interface Props {
   userId: string;
   userName: string;
   userTitle: string;
-  userSubject: string;
+  userSubjects: string[];
+  activeSubject: string;
+  onSelectActiveSubject: (subject: string) => void;
   currentTotalMinutes: number;
   blockedUserIds: string[];
   onAddManualMinutes: (subject: string, minutes: number) => Promise<void>;
   onBlockUser: (targetUserId: string) => void;
 }
 
+// 税理士試験 全11科目（重複していた「簿財同時学習」を整理）
 const TARGET_HOURS_BY_SUBJECT: Record<string, number> = {
   簿記論: 700,
   財務諸表論: 750,
-  簿財同時学習: 1050,
   法人税法: 1250,
   所得税法: 1100,
   相続税法: 1000,
@@ -65,8 +67,17 @@ const TARGET_HOURS_BY_SUBJECT: Record<string, number> = {
   酒税法: 325,
 };
 
-const CATEGORY_TAGS = ['理論', '計算', '勉強法', '模試結果報告'] as const;
-const IMAGE_ALLOWED_CATEGORIES = ['模試結果報告', '勉強法'];
+// 整理済みカテゴリタグ（有用なタグを追加し重複を整理）
+const CATEGORY_TAGS = [
+  '理論',
+  '計算',
+  '勉強法',
+  '模試・答練',
+  'モチベ・息抜き',
+  '質問・相談',
+] as const;
+
+const IMAGE_ALLOWED_CATEGORIES = ['模試・答練', '勉強法'];
 const RETENTION_DAYS = 180;
 
 // 画像をブラウザ側で自動リサイズ＆圧縮（約100KB前後に軽量化）
@@ -118,7 +129,9 @@ export default function DashboardAndSns({
   userId,
   userName,
   userTitle,
-  userSubject,
+  userSubjects,
+  activeSubject,
+  onSelectActiveSubject,
   currentTotalMinutes,
   blockedUserIds,
   onAddManualMinutes,
@@ -134,7 +147,7 @@ export default function DashboardAndSns({
 
   // リーダーボード状態
   const [lbPeriod, setLbPeriod] = useState<'WEEKLY' | 'YEARLY'>('YEARLY');
-  const [lbSubject, setLbSubject] = useState<string>(userSubject);
+  const [lbSubject, setLbSubject] = useState<string>(activeSubject);
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
   const [loadingLb, setLoadingLb] = useState(true);
 
@@ -142,7 +155,7 @@ export default function DashboardAndSns({
   const [postType, setPostType] = useState<'X_SHORT' | 'BLOG'>('X_SHORT');
   const [blogTitle, setBlogTitle] = useState('');
   const [postText, setPostText] = useState('');
-  const [selectedSubjectTag, setSelectedSubjectTag] = useState<string>(userSubject);
+  const [selectedSubjectTag, setSelectedSubjectTag] = useState<string>(activeSubject);
   const [selectedCategoryTag, setSelectedCategoryTag] = useState<string>('理論');
   const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string>('');
@@ -161,9 +174,9 @@ export default function DashboardAndSns({
   const [replyInputs, setReplyInputs] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    setLbSubject(userSubject);
-    setSelectedSubjectTag(userSubject);
-  }, [userSubject]);
+    setLbSubject(activeSubject);
+    setSelectedSubjectTag(activeSubject);
+  }, [activeSubject]);
 
   const canAttachImage =
     postType === 'BLOG' && IMAGE_ALLOWED_CATEGORIES.includes(selectedCategoryTag);
@@ -184,8 +197,8 @@ export default function DashboardAndSns({
       if (lbPeriod === 'YEARLY') {
         const { data: users } = await supabase
           .from('user_profiles')
-          .select('user_id, display_name, title_badge, fiscal_year_minutes')
-          .eq('study_subject', lbSubject)
+          .select('user_id, display_name, title_badge, study_subject, fiscal_year_minutes')
+          .ilike('study_subject', `%${lbSubject}%`)
           .order('fiscal_year_minutes', { ascending: false })
           .limit(30);
 
@@ -193,7 +206,7 @@ export default function DashboardAndSns({
           .filter((u: any) => !blockedUserIds.includes(u.user_id))
           .map((u: any) => {
             const mins =
-              u.user_id === userId && lbSubject === userSubject
+              u.user_id === userId && userSubjects.includes(lbSubject)
                 ? Math.max(u.fiscal_year_minutes || 0, currentTotalMinutes)
                 : u.fiscal_year_minutes || 0;
             return {
@@ -222,7 +235,7 @@ export default function DashboardAndSns({
         const { data: users } = await supabase
           .from('user_profiles')
           .select('user_id, display_name, title_badge')
-          .eq('study_subject', lbSubject);
+          .ilike('study_subject', `%${lbSubject}%`);
 
         const minutesMap: Record<string, number> = {};
         (logs || []).forEach((log: any) => {
@@ -274,7 +287,6 @@ export default function DashboardAndSns({
         }
       });
 
-      // 180日超過投稿のバックグラウンド自動削除
       if (expiredRows.length > 0) {
         const expiredIds = expiredRows.map((r) => r.id);
         const expiredPaths = expiredRows.map((r) => r.image_path).filter(Boolean);
@@ -330,17 +342,19 @@ export default function DashboardAndSns({
     fetchPostsAndCleanup();
   }, []);
 
-  const targetHours = TARGET_HOURS_BY_SUBJECT[userSubject] || 800;
+  // 複数科目の場合は選択中科目の合算目安で進捗を比較
+  const totalTargetHours =
+    userSubjects.reduce((sum, subj) => sum + (TARGET_HOURS_BY_SUBJECT[subj] || 700), 0) || 700;
   const currentHours = Math.round((currentTotalMinutes / 60) * 10) / 10;
-  const passerAvgCurrentHours = Math.round(targetHours * 0.42);
-  const progressPct = Math.min(100, Math.round((currentHours / targetHours) * 100));
+  const passerAvgCurrentHours = Math.round(totalTargetHours * 0.42);
+  const progressPct = Math.min(100, Math.round((currentHours / totalTargetHours) * 100));
 
   const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const total = (Number(manualHours) || 0) * 60 + (Number(manualMins) || 0);
     if (total <= 0) return;
-    await onAddManualMinutes(userSubject, total);
-    alert(`${total}分の学習時間を記録しました！`);
+    await onAddManualMinutes(activeSubject, total);
+    alert(`${activeSubject}の学習時間（${total}分）を記録しました！`);
   };
 
   const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -372,7 +386,6 @@ export default function DashboardAndSns({
     let uploadedPath: string | undefined;
 
     try {
-      // 画像添付が有効でファイルが選択されている場合は自動圧縮してアップロード
       if (canAttachImage && selectedImageFile) {
         const compressedBlob = await compressImageFile(selectedImageFile);
         const filePath = `${userId}/${Date.now()}.jpg`;
@@ -455,7 +468,6 @@ export default function DashboardAndSns({
     }
   };
 
-  // いいね切り替え
   const handleToggleLike = async (post: PostItem) => {
     const alreadyLiked = post.likedBy.includes(userId);
     const nextLikedBy = alreadyLiked
@@ -480,7 +492,6 @@ export default function DashboardAndSns({
     } catch {}
   };
 
-  // 返信の追加
   const handleAddReply = async (post: PostItem) => {
     const replyText = (replyInputs[post.id] || '').trim();
     if (!replyText) return;
@@ -512,7 +523,6 @@ export default function DashboardAndSns({
     } catch {}
   };
 
-  // 自分の返信削除
   const handleDeleteReply = async (post: PostItem, replyId: string) => {
     const nextReplies = post.replies.filter((r) => r.id !== replyId);
     setPosts((prev) =>
@@ -526,7 +536,6 @@ export default function DashboardAndSns({
     } catch {}
   };
 
-  // 自分の投稿削除（画像も同時削除）
   const handleDeletePost = async (post: PostItem) => {
     if (!window.confirm('この投稿を削除しますか？')) return;
     setPosts((prev) => prev.filter((p) => p.id !== post.id));
@@ -538,7 +547,6 @@ export default function DashboardAndSns({
     } catch {}
   };
 
-  // 投稿の通報（累計5件で自動削除）
   const handleReportPost = async (post: PostItem) => {
     if (post.reportedBy.includes(userId)) {
       alert('この投稿はすでに通報済みです。');
@@ -581,7 +589,6 @@ export default function DashboardAndSns({
     }
   };
 
-  // 絞り込み＆キーワード検索適用後の投稿一覧
   const visiblePosts = posts.filter((p) => {
     if (blockedUserIds.includes(p.userId)) return false;
     if (filterType !== 'ALL' && p.postType !== filterType) return false;
@@ -595,6 +602,8 @@ export default function DashboardAndSns({
     return true;
   });
 
+  const subjectsLabel = userSubjects.join('・');
+
   return (
     <div className="max-w-5xl mx-auto space-y-8">
       {/* 機能ブロック1：学習時間管理＆合格者平均比較（エメラルドグリーン帯） */}
@@ -605,7 +614,7 @@ export default function DashboardAndSns({
               {userTitle}
             </span>
             <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
-              {userSubject}｜学習時間管理 ＆ 合格者平均比較
+              {subjectsLabel}｜学習時間管理 ＆ 合格者平均比較
             </h2>
           </div>
           <div className="relative inline-block shrink-0">
@@ -623,7 +632,7 @@ export default function DashboardAndSns({
               <div className="pointer-events-none absolute right-0 top-full mt-2 w-64 sm:w-72 p-3 rounded-xl bg-white border-2 border-emerald-300 shadow-xl text-xs text-slate-800 space-y-1 leading-relaxed z-30">
                 <div className="font-extrabold text-emerald-800">💡 学習時間比較について</div>
                 <p>・自習室での自動記録に加え、予備校での自習やスキマ時間の勉強も下のフォームから手入力で合算できます。</p>
-                <p>・合格目安時間（{userSubject}：{targetHours}時間）および現時点の合格者平均ペースとリアルタイムで比較できます。</p>
+                <p>・目標科目（{subjectsLabel}：合計目安 {totalTargetHours}時間）の合格者平均ペースとリアルタイムで比較できます。</p>
               </div>
             )}
           </div>
@@ -650,12 +659,12 @@ export default function DashboardAndSns({
             </div>
 
             <div className="bg-slate-100 border-2 border-slate-300 rounded-2xl p-4">
-              <div className="text-xs font-extrabold text-slate-700">{userSubject} 合格目安ライン</div>
+              <div className="text-xs font-extrabold text-slate-700">目標科目 合格目安ライン</div>
               <div className="text-3xl font-extrabold text-slate-900 mt-1">
-                {targetHours} <span className="text-sm font-bold text-slate-600">時間</span>
+                {totalTargetHours} <span className="text-sm font-bold text-slate-600">時間</span>
               </div>
               <div className="text-xs font-bold text-slate-600 mt-1">
-                残り {Math.max(0, targetHours - currentHours).toFixed(1)} 時間
+                残り {Math.max(0, totalTargetHours - currentHours).toFixed(1)} 時間
               </div>
             </div>
           </div>
@@ -677,6 +686,24 @@ export default function DashboardAndSns({
             onSubmit={handleManualSubmit}
             className="bg-slate-100 border border-slate-300 rounded-xl p-4 flex flex-wrap items-end gap-3"
           >
+            {userSubjects.length > 1 && (
+              <div>
+                <label className="block text-xs font-extrabold text-slate-700 mb-1">
+                  記録する科目
+                </label>
+                <select
+                  value={activeSubject}
+                  onChange={(e) => onSelectActiveSubject(e.target.value)}
+                  className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm text-slate-900 font-bold"
+                >
+                  {userSubjects.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div>
               <label className="block text-xs font-extrabold text-slate-700 mb-1">
                 自習室以外の学習時間を追加（時間）
@@ -855,7 +882,7 @@ export default function DashboardAndSns({
         </div>
       </section>
 
-      {/* 機能ブロック3：受験生専用掲示板 ＆ 学習ブログ（インディゴ帯・フル機能版） */}
+      {/* 機能ブロック3：受験生専用掲示板 ＆ 学習ブログ（インディゴ帯・タグ整理済み） */}
       <section className="bg-white border-2 border-indigo-200 border-t-4 border-t-indigo-600 rounded-2xl overflow-visible shadow-md">
         <div className="bg-indigo-50/90 border-b border-indigo-200 px-6 py-4 rounded-t-xl flex items-center justify-between gap-3">
           <div>
@@ -868,7 +895,7 @@ export default function DashboardAndSns({
               </h2>
             </div>
             <p className="text-xs text-slate-600 mt-1">
-              タグ検索・模試結果＆勉強法の画像添付・いいね・返信に対応（投稿は180日後に自動整理されます）。
+              タグ検索・模試＆勉強法の画像添付・いいね・返信に対応（投稿は180日後に自動整理されます）。
             </p>
           </div>
           <div className="relative inline-block shrink-0">
@@ -886,7 +913,7 @@ export default function DashboardAndSns({
               <div className="pointer-events-none absolute right-0 top-full mt-2 w-72 sm:w-80 p-3.5 rounded-xl bg-white border-2 border-indigo-300 shadow-xl text-xs text-slate-800 space-y-1 leading-relaxed z-30">
                 <div className="font-extrabold text-indigo-800">💡 掲示板・ブログ機能の使い方</div>
                 <p>・<strong>ひとこと掲示板</strong>と<strong>学習ブログ（タイトル＋長文）</strong>を切り替えて投稿できます。</p>
-                <p>・ブログで<strong>「模試結果報告」</strong>または<strong>「勉強法」</strong>タグを選ぶと画像添付欄が開きます（自動圧縮・180日後に自動削除）。</p>
+                <p>・ブログで<strong>「模試・答練」</strong>または<strong>「勉強法」</strong>タグを選ぶと画像添付欄が開きます（自動圧縮・180日後に自動削除）。</p>
                 <p>・カテゴリタグ・科目タグ・キーワードで過去の勉強法や模試体験記を検索できます。</p>
               </div>
             )}
@@ -932,10 +959,10 @@ export default function DashboardAndSns({
             </div>
 
             {/* 科目タグ ＆ カテゴリタグ選択 */}
-            <div className="grid sm:grid-cols-2 gap-3">
-              <div>
+            <div className="grid sm:grid-cols-12 gap-3">
+              <div className="sm:col-span-4">
                 <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                  科目タグ
+                  科目タグ（全11科目）
                 </label>
                 <select
                   value={selectedSubjectTag}
@@ -950,9 +977,9 @@ export default function DashboardAndSns({
                 </select>
               </div>
 
-              <div>
+              <div className="sm:col-span-8">
                 <label className="block text-xs font-extrabold text-slate-700 mb-1">
-                  カテゴリタグ（ブログで「模試結果報告」「勉強法」選択時は画像添付可）
+                  カテゴリタグ（ブログで「模試・答練」「勉強法」選択時は画像添付可）
                 </label>
                 <div className="flex flex-wrap gap-1.5">
                   {CATEGORY_TAGS.map((tag) => (
@@ -999,14 +1026,14 @@ export default function DashboardAndSns({
                 onChange={(e) => setPostText(e.target.value)}
                 placeholder={
                   postType === 'BLOG'
-                    ? '勉強法の工夫、ノート術、模試の解き直し分析などを詳しく記録しましょう...'
-                    : '今日の積み上げや学習の振り返りを共有しましょう...'
+                    ? '勉強法の工夫、ノート術、模試・答練の解き直し分析などを詳しく記録しましょう...'
+                    : '今日の積み上げや学習の振り返り、相談などを共有しましょう...'
                 }
                 className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-indigo-600"
               />
             </div>
 
-            {/* ブログで「模試結果報告」または「勉強法」を選んだときのみ画像添付欄を表示 */}
+            {/* ブログで「模試・答練」または「勉強法」を選んだときのみ画像添付欄を表示 */}
             {canAttachImage && (
               <div className="bg-indigo-50/80 border-2 border-dashed border-indigo-300 rounded-xl p-4 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
