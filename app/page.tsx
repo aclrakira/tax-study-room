@@ -9,6 +9,15 @@ import StudyLobby, { ActiveRoom } from '@/components/StudyLobby';
 import StudyRoomSession from '@/components/StudyRoomSession';
 import DashboardAndSns from '@/components/DashboardAndSns';
 
+function parseSubjects(raw: string | null | undefined): string[] {
+  if (!raw) return ['簿記論'];
+  const list = raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return list.length > 0 ? list : ['簿記論'];
+}
+
 export default function HomePage() {
   const [authChecked, setAuthChecked] = useState(false);
   const [authUser, setAuthUser] = useState<{ userId: string; email: string } | null>(null);
@@ -30,7 +39,8 @@ export default function HomePage() {
     userId: '',
     email: '',
     displayName: '受験生',
-    studySubject: '簿記論',
+    studySubjects: ['簿記論'] as string[],
+    activeSubject: '簿記論',
     targetPassYear: 2027,
     totalMinutes: 0,
     streakDays: 1,
@@ -52,11 +62,13 @@ export default function HomePage() {
         .maybeSingle();
 
       if (existing) {
+        const parsedSubjects = parseSubjects(existing.study_subject);
         setUserProfile({
           userId: existing.user_id || userId,
           email: existing.email || email,
           displayName: existing.display_name || '受験生',
-          studySubject: existing.study_subject || '簿記論',
+          studySubjects: parsedSubjects,
+          activeSubject: parsedSubjects[0] || '簿記論',
           targetPassYear: existing.target_pass_year || 2027,
           totalMinutes: existing.fiscal_year_minutes || 0,
           streakDays: existing.streak_days || 1,
@@ -84,11 +96,13 @@ export default function HomePage() {
           .select()
           .single();
 
+        const parsedSubjects = parseSubjects(created?.study_subject);
         setUserProfile({
           userId,
           email,
           displayName: created?.display_name || defaultName,
-          studySubject: '簿記論',
+          studySubjects: parsedSubjects,
+          activeSubject: parsedSubjects[0] || '簿記論',
           targetPassYear: 2027,
           totalMinutes: 0,
           streakDays: 1,
@@ -146,7 +160,31 @@ export default function HomePage() {
     setViewMode('LP');
   };
 
-  const saveMinutesToDb = async (addedMinutes: number, source: 'ROOM_AUTO' | 'MANUAL') => {
+  // 本年度の目標科目を後から変更・保存する
+  const handleUpdateTargetSubjects = async (nextSubjects: string[]) => {
+    const cleaned = nextSubjects.length > 0 ? nextSubjects : ['簿記論'];
+    const joined = cleaned.join(', ');
+
+    setUserProfile((prev) => ({
+      ...prev,
+      studySubjects: cleaned,
+      activeSubject: cleaned.includes(prev.activeSubject) ? prev.activeSubject : cleaned[0],
+    }));
+
+    try {
+      await supabase
+        .from('user_profiles')
+        .update({ study_subject: joined })
+        .eq('id', userProfile.userId);
+    } catch {}
+  };
+
+  const saveMinutesToDb = async (
+    addedMinutes: number,
+    source: 'ROOM_AUTO' | 'MANUAL',
+    subjectOverride?: string
+  ) => {
+    const targetSubject = subjectOverride || userProfile.activeSubject;
     const nextTotal = userProfile.totalMinutes + addedMinutes;
     const nextTitle =
       nextTotal >= 18000
@@ -176,7 +214,7 @@ export default function HomePage() {
 
       await supabase.from('study_logs').insert({
         user_id: userProfile.userId,
-        subject: userProfile.studySubject,
+        subject: targetSubject,
         minutes: addedMinutes,
         source,
         recorded_date: today,
@@ -191,12 +229,13 @@ export default function HomePage() {
     isChatRoom = false,
     reflectionSummary = ''
   ) => {
+    const roomSubject = currentRoom?.subject || userProfile.activeSubject;
     if (!isChatRoom) {
-      const nextTotal = await saveMinutesToDb(studiedMinutes, 'ROOM_AUTO');
+      const nextTotal = await saveMinutesToDb(studiedMinutes, 'ROOM_AUTO', roomSubject);
       setCompletedResult({
         studiedMinutes,
         totalMinutesAfter: nextTotal,
-        subject: userProfile.studySubject,
+        subject: roomSubject,
         reflectionSummary,
       });
     }
@@ -217,10 +256,10 @@ export default function HomePage() {
       : '';
 
     const tweetText =
-      `【${completedResult.subject}】オンライン自習室で${completedResult.studiedMinutes}分の集中自習を完了しました！🔥` +
+      `【税理士受験ラボ】${completedResult.subject}\n` +
+      `オンライン自習室で${completedResult.studiedMinutes}分の集中自習を完了しました！🔥` +
       summaryLine +
-      `\n本年度累計：${totalHours}時間達成📈` +
-      `\n\n3人1組の心地よい強制力で毎日机に向かえる税理士受験生専用自習室👇\n` +
+      `\n本年度累計：${totalHours}時間達成📈\n\n` +
       `${siteUrl}\n#税理士試験 #${completedResult.subject} #勉強記録`;
 
     const intentUrl = `https://x.com/intent/tweet?text=${encodeURIComponent(tweetText)}`;
@@ -232,8 +271,8 @@ export default function HomePage() {
     setActiveTab('LOBBY');
   };
 
-  const handleAddManualMinutes = async (_subject: string, minutes: number) => {
-    await saveMinutesToDb(minutes, 'MANUAL');
+  const handleAddManualMinutes = async (subject: string, minutes: number) => {
+    await saveMinutesToDb(minutes, 'MANUAL', subject);
   };
 
   const handleBlockUser = async (targetUserId: string, isReport = false) => {
@@ -299,9 +338,9 @@ export default function HomePage() {
             className="font-extrabold text-base tracking-tight text-slate-900 text-left hover:opacity-80 flex items-center gap-2"
             title="トップページ（LP）へ戻る"
           >
-            <span>📚 3人1組オンライン自習室</span>
+            <span>📚 税理士受験ラボ</span>
             <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-600 text-white">
-              税理士試験
+              3人1組自習室
             </span>
           </button>
           <nav className="flex flex-wrap items-center gap-2 text-xs font-bold">
@@ -359,7 +398,12 @@ export default function HomePage() {
             <StudyLobby
               userId={userProfile.userId}
               userName={userProfile.displayName}
-              userSubject={userProfile.studySubject}
+              userSubjects={userProfile.studySubjects}
+              activeSubject={userProfile.activeSubject}
+              onSelectActiveSubject={(subj) =>
+                setUserProfile((prev) => ({ ...prev, activeSubject: subj }))
+              }
+              onUpdateTargetSubjects={handleUpdateTargetSubjects}
               blockedUserIds={blockedUserIds}
               onJoinRoom={(room) => {
                 setCurrentRoom(room);
@@ -374,7 +418,7 @@ export default function HomePage() {
               currentUser={{
                 userId: userProfile.userId,
                 displayName: userProfile.displayName,
-                studySubject: userProfile.studySubject,
+                studySubject: currentRoom.subject || userProfile.activeSubject,
                 targetPassYear: userProfile.targetPassYear,
                 fiscalYearMinutes: userProfile.totalMinutes,
                 streakDays: userProfile.streakDays,
@@ -394,7 +438,11 @@ export default function HomePage() {
               userId={userProfile.userId}
               userName={userProfile.displayName}
               userTitle={userProfile.titleBadge}
-              userSubject={userProfile.studySubject}
+              userSubjects={userProfile.studySubjects}
+              activeSubject={userProfile.activeSubject}
+              onSelectActiveSubject={(subj) =>
+                setUserProfile((prev) => ({ ...prev, activeSubject: subj }))
+              }
               currentTotalMinutes={userProfile.totalMinutes}
               blockedUserIds={blockedUserIds}
               onAddManualMinutes={handleAddManualMinutes}
