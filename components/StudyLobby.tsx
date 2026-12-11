@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
+import { TAX_SUBJECTS } from './AuthGate';
 
 export interface ActiveRoom {
   id: string;
@@ -24,7 +25,10 @@ export interface ActiveRoom {
 interface Props {
   userId: string;
   userName: string;
-  userSubject: string;
+  userSubjects: string[];
+  activeSubject: string;
+  onSelectActiveSubject: (subject: string) => void;
+  onUpdateTargetSubjects: (subjects: string[]) => Promise<void>;
   blockedUserIds: string[];
   onJoinRoom: (room: ActiveRoom) => void;
 }
@@ -66,13 +70,11 @@ function getScheduleInfo(now: Date) {
   );
   const nextHourStart = new Date(currHourStart.getTime() + 60 * 60 * 1000);
 
-  // 毎時00分〜04分59秒までは開催中の回へ遅刻入室可能、05分以降は次の回（翌時00分）の事前予約受付
   const isLateWindow = minute < 5;
   const targetStart = isLateWindow ? currHourStart : nextHourStart;
   const targetEnd = new Date(targetStart.getTime() + 50 * 60 * 1000);
   const lateDeadline = new Date(targetStart.getTime() + 5 * 60 * 1000);
 
-  // 毎時50分〜59分59秒は10分間の休憩・雑談開放タイム
   const isBreakChatOpen = minute >= 50;
   const breakStart = new Date(currHourStart.getTime() + 50 * 60 * 1000);
   const breakEnd = nextHourStart;
@@ -94,7 +96,10 @@ function getScheduleInfo(now: Date) {
 export default function StudyLobby({
   userId,
   userName,
-  userSubject,
+  userSubjects,
+  activeSubject,
+  onSelectActiveSubject,
+  onUpdateTargetSubjects,
   blockedUserIds,
   onJoinRoom,
 }: Props) {
@@ -105,6 +110,15 @@ export default function StudyLobby({
   const [canceling, setCanceling] = useState(false);
   const [showMatchHelp, setShowMatchHelp] = useState(false);
   const [showChatHelp, setShowChatHelp] = useState(false);
+
+  // 本年度の目標科目編集状態
+  const [editingSubjects, setEditingSubjects] = useState(false);
+  const [draftSubjects, setDraftSubjects] = useState<string[]>(userSubjects);
+  const [savingSubjects, setSavingSubjects] = useState(false);
+
+  useEffect(() => {
+    setDraftSubjects(userSubjects);
+  }, [userSubjects]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
@@ -161,6 +175,26 @@ export default function StudyLobby({
     }, 5000);
     return () => clearInterval(poll);
   }, [schedule.slotTag, blockedUserIds.length]);
+
+  const toggleDraftSubject = (subj: string) => {
+    setDraftSubjects((prev) =>
+      prev.includes(subj) ? prev.filter((s) => s !== subj) : [...prev, subj]
+    );
+  };
+
+  const handleSaveTargetSubjects = async () => {
+    if (draftSubjects.length === 0) {
+      alert('本年度の目標科目を1つ以上選択してください。');
+      return;
+    }
+    setSavingSubjects(true);
+    try {
+      await onUpdateTargetSubjects(draftSubjects);
+      setEditingSubjects(false);
+    } finally {
+      setSavingSubjects(false);
+    }
+  };
 
   // 事前予約のキャンセル
   const handleCancelReservation = async () => {
@@ -247,8 +281,8 @@ export default function StudyLobby({
 
         onJoinRoom({
           id: alreadyMine.room_id,
-          title: `${startHourLabel}〜 ${myRoom?.subject || userSubject} 3人1組オンライン自習室`,
-          subject: myRoom?.subject || userSubject,
+          title: `${startHourLabel}〜 ${myRoom?.subject || activeSubject} 3人1組オンライン自習室`,
+          subject: myRoom?.subject || activeSubject,
           mode: 'STUDY',
           durationMinutes: 50,
           zoomUrl: '',
@@ -271,26 +305,26 @@ export default function StudyLobby({
 
       const openStates = roomStates.filter((s) => s.count < 3);
       const chosen =
-        openStates.find((s) => s.room.subject === userSubject && s.count === 2) ||
-        openStates.find((s) => s.room.subject === userSubject && s.count === 1) ||
+        openStates.find((s) => s.room.subject === activeSubject && s.count === 2) ||
+        openStates.find((s) => s.room.subject === activeSubject && s.count === 1) ||
         openStates.find((s) => s.count === 2) ||
         openStates.find((s) => s.count === 1) ||
         openStates[0] ||
         null;
 
       let assignedRoomId = '';
-      let assignedRoomSubject = userSubject;
+      let assignedRoomSubject = activeSubject;
       let assignedMembers: ActiveRoom['members'] = [];
 
       if (chosen) {
         assignedRoomId = chosen.room.id;
-        assignedRoomSubject = chosen.room.subject || userSubject;
+        assignedRoomSubject = chosen.room.subject || activeSubject;
 
         await supabase.from('room_participants').insert({
           room_id: assignedRoomId,
           user_id: userId,
           display_name: userName,
-          study_subject: userSubject,
+          study_subject: activeSubject,
           goal_declaration: '',
           is_muted: true,
           is_active: true,
@@ -315,7 +349,7 @@ export default function StudyLobby({
           {
             userId,
             displayName: userName,
-            studySubject: userSubject,
+            studySubject: activeSubject,
           },
         ];
       } else {
@@ -323,7 +357,7 @@ export default function StudyLobby({
           .from('study_rooms')
           .insert({
             room_type: 'RANDOM',
-            subject: userSubject,
+            subject: activeSubject,
             chat_theme: slotTag,
             host_user_id: userId,
             host_name: userName,
@@ -341,7 +375,7 @@ export default function StudyLobby({
           room_id: assignedRoomId,
           user_id: userId,
           display_name: userName,
-          study_subject: userSubject,
+          study_subject: activeSubject,
           goal_declaration: '',
           is_muted: true,
           is_active: true,
@@ -351,17 +385,16 @@ export default function StudyLobby({
           {
             userId,
             displayName: userName,
-            studySubject: userSubject,
+            studySubject: activeSubject,
           },
         ];
 
-        // 端数発生時は 3+1 → 2+2 に自動再編成して1人ぼっちを防止
         const fullRoomState = roomStates.find((s) => s.count === 3);
         if (fullRoomState) {
           const movableMember =
             fullRoomState.members.find(
               (m: any) =>
-                m.user_id !== fullRoomState.room.host_user_id && m.study_subject === userSubject
+                m.user_id !== fullRoomState.room.host_user_id && m.study_subject === activeSubject
             ) ||
             fullRoomState.members.find((m: any) => m.user_id !== fullRoomState.room.host_user_id);
 
@@ -437,7 +470,7 @@ export default function StudyLobby({
           room_id: targetChat.id,
           user_id: userId,
           display_name: userName,
-          study_subject: userSubject,
+          study_subject: activeSubject,
           goal_declaration: '',
           is_muted: false,
           is_active: true,
@@ -465,7 +498,7 @@ export default function StudyLobby({
             {
               userId,
               displayName: userName,
-              studySubject: userSubject,
+              studySubject: activeSubject,
             },
           ],
         });
@@ -491,7 +524,7 @@ export default function StudyLobby({
           room_id: created.id,
           user_id: userId,
           display_name: userName,
-          study_subject: userSubject,
+          study_subject: activeSubject,
           goal_declaration: '',
           is_muted: false,
           is_active: true,
@@ -510,7 +543,7 @@ export default function StudyLobby({
             {
               userId,
               displayName: userName,
-              studySubject: userSubject,
+              studySubject: activeSubject,
             },
           ],
         });
@@ -579,13 +612,104 @@ export default function StudyLobby({
         </div>
 
         <div className="p-6 sm:p-7 space-y-5">
+          {/* 本年度の目標科目表示 ＆ あとから変更パネル */}
+          <div className="bg-slate-50 border border-slate-300 rounded-2xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-extrabold text-slate-700">
+                  🎯 本年度の目標科目：
+                </span>
+                {userSubjects.map((subj) => {
+                  const isCurrent = subj === activeSubject;
+                  return (
+                    <button
+                      key={subj}
+                      type="button"
+                      onClick={() => onSelectActiveSubject(subj)}
+                      className={`text-xs font-extrabold px-3 py-1 rounded-full border transition ${
+                        isCurrent
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-blue-50'
+                      }`}
+                      title="クリックで今回の自習科目に選択"
+                    >
+                      {subj} {isCurrent && '（今回学習）'}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftSubjects(userSubjects);
+                  setEditingSubjects(!editingSubjects);
+                }}
+                className="text-xs font-extrabold px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 transition"
+              >
+                {editingSubjects ? '閉じる' : '✏️ 目標科目を変更'}
+              </button>
+            </div>
+
+            {userSubjects.length > 1 && !editingSubjects && (
+              <p className="text-[11px] text-slate-500">
+                ※複数科目登録中です。上の科目バッジをクリックすると、今回の自習室で取り組む科目を切り替えられます。
+              </p>
+            )}
+
+            {editingSubjects && (
+              <div className="pt-2 border-t border-slate-200 space-y-3">
+                <div className="text-xs font-bold text-slate-700">
+                  本年度の目標科目を選択してください（複数選択可）：
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {TAX_SUBJECTS.map((subj) => {
+                    const checked = draftSubjects.includes(subj);
+                    return (
+                      <button
+                        key={subj}
+                        type="button"
+                        onClick={() => toggleDraftSubject(subj)}
+                        className={`px-2.5 py-2 rounded-lg text-xs font-extrabold border text-left transition flex items-center justify-between ${
+                          checked
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-blue-50'
+                        }`}
+                      >
+                        <span className="truncate">{subj}</span>
+                        <span className="ml-1 text-[10px]">{checked ? '✓' : '＋'}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingSubjects(false)}
+                    className="px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-xs font-bold text-slate-600"
+                  >
+                    キャンセル
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingSubjects}
+                    onClick={handleSaveTargetSubjects}
+                    className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-2xs"
+                  >
+                    {savingSubjects ? '保存中...' : '目標科目を保存する'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
             <div className="lg:col-span-7 space-y-3">
               <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
                 {startHourStr} 〜 {endHourStr} の自習回
               </h2>
               <p className="text-sm text-slate-700 leading-relaxed">
-                あなたの科目（<strong className="text-blue-700">{userSubject}</strong>）を優先して
+                今回の学習科目（<strong className="text-blue-700">{activeSubject}</strong>）を優先して
                 <strong>2〜3人1組</strong>へ自動マッチングします。
               </p>
 
