@@ -3,10 +3,9 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 
-const TAX_SUBJECTS = [
+export const TAX_SUBJECTS = [
   '簿記論',
   '財務諸表論',
-  '簿財同時学習',
   '法人税法',
   '所得税法',
   '相続税法',
@@ -34,7 +33,7 @@ export default function AuthGate({
   const [password, setPassword] = useState('');
   const [confirmCode, setConfirmCode] = useState('');
   const [displayName, setDisplayName] = useState('');
-  const [studySubject, setStudySubject] = useState('簿記論');
+  const [selectedSubjects, setSelectedSubjects] = useState<string[]>(['簿記論']);
   const [targetPassYear, setTargetPassYear] = useState(2027);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -44,13 +43,21 @@ export default function AuthGate({
     setErrorMsg('');
   }, [initialMode]);
 
+  const toggleSubject = (subj: string) => {
+    setSelectedSubjects((prev) =>
+      prev.includes(subj) ? prev.filter((s) => s !== subj) : [...prev, subj]
+    );
+  };
+
   const createInitialProfile = async (userId: string, userEmail: string) => {
+    const subjectsToSave =
+      selectedSubjects.length > 0 ? selectedSubjects.join(', ') : '簿記論';
     await supabase.from('user_profiles').upsert({
       id: userId,
       user_id: userId,
       email: userEmail,
       display_name: displayName.trim() || userEmail.split('@')[0],
-      study_subject: studySubject,
+      study_subject: subjectsToSave,
       target_pass_year: targetPassYear,
       fiscal_year_minutes: 0,
       streak_days: 1,
@@ -83,6 +90,10 @@ export default function AuthGate({
     e.preventDefault();
     if (!displayName.trim()) {
       setErrorMsg('表示名（ニックネーム）を入力してください。');
+      return;
+    }
+    if (selectedSubjects.length === 0) {
+      setErrorMsg('本年度の目標科目を1つ以上選択してください（複数選択可）。');
       return;
     }
     setLoading(true);
@@ -130,7 +141,7 @@ export default function AuthGate({
   };
 
   return (
-    <div className="max-w-md mx-auto my-6 p-8 bg-white border border-slate-200 rounded-2xl text-slate-900 shadow-lg space-y-6">
+    <div className="max-w-lg mx-auto my-6 p-8 bg-white border-2 border-slate-200 rounded-2xl text-slate-900 shadow-lg space-y-6">
       {onBackToLp && (
         <div>
           <button
@@ -147,9 +158,9 @@ export default function AuthGate({
         <span className="inline-block text-xs font-bold px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-full">
           税理士試験 受験生専用プラットフォーム
         </span>
-        <h1 className="text-2xl font-extrabold text-slate-900">3人1組オンライン自習室</h1>
+        <h1 className="text-2xl font-extrabold text-slate-900">📚 税理士受験ラボ</h1>
         <p className="text-xs text-slate-500">
-          同科目3人マッチング・合格者平均ペース比較・受験生専用掲示板
+          同科目3人マッチング自習室・合格者平均ペース比較・受験生専用ブログ
         </p>
       </div>
 
@@ -217,7 +228,7 @@ export default function AuthGate({
       )}
 
       {mode === 'SIGNUP' && (
-        <form onSubmit={handleSignUp} className="space-y-3.5">
+        <form onSubmit={handleSignUp} className="space-y-4">
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">
               ニックネーム（自習室・掲示板での表示名）
@@ -231,32 +242,52 @@ export default function AuthGate({
               placeholder="例：たなか（簿財）"
             />
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">メイン受験科目</label>
-              <select
-                value={studySubject}
-                onChange={(e) => setStudySubject(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-blue-600"
-              >
-                {TAX_SUBJECTS.map((s) => (
-                  <option key={s} value={s}>{s}</option>
-                ))}
-              </select>
+
+          {/* 複数科目選択エリア */}
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs font-bold text-slate-700">
+                本年度の目標科目（複数選択可・あとから変更できます）
+              </label>
+              <span className="text-[11px] font-extrabold text-blue-600">
+                {selectedSubjects.length}科目選択中
+              </span>
             </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">合格目標年度</label>
-              <select
-                value={targetPassYear}
-                onChange={(e) => setTargetPassYear(Number(e.target.value))}
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-blue-600"
-              >
-                <option value={2027}>2027年度（令和9年）</option>
-                <option value={2028}>2028年度（令和10年）</option>
-                <option value={2029}>2029年度（令和11年）</option>
-              </select>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+              {TAX_SUBJECTS.map((subj) => {
+                const checked = selectedSubjects.includes(subj);
+                return (
+                  <button
+                    key={subj}
+                    type="button"
+                    onClick={() => toggleSubject(subj)}
+                    className={`px-2.5 py-2 rounded-lg text-xs font-extrabold border text-left transition flex items-center justify-between ${
+                      checked
+                        ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-blue-50'
+                    }`}
+                  >
+                    <span className="truncate">{subj}</span>
+                    <span className="ml-1 text-[10px]">{checked ? '✓' : '＋'}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">合格目標年度</label>
+            <select
+              value={targetPassYear}
+              onChange={(e) => setTargetPassYear(Number(e.target.value))}
+              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-blue-600"
+            >
+              <option value={2027}>2027年度（令和9年）</option>
+              <option value={2028}>2028年度（令和10年）</option>
+              <option value={2029}>2029年度（令和11年）</option>
+            </select>
+          </div>
+
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">メールアドレス</label>
             <input
