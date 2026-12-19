@@ -2,12 +2,47 @@
 
 import React, { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
-import LandingPage from '@/components/LandingPage';
 import AuthGate from '@/components/AuthGate';
 import SubscriptionGate from '@/components/SubscriptionGate';
 import StudyLobby, { ActiveRoom } from '@/components/StudyLobby';
 import StudyRoomSession from '@/components/StudyRoomSession';
 import DashboardAndSns from '@/components/DashboardAndSns';
+
+// ============================================================================
+// 📢 運営からのお知らせ設定（ここを書き換えるだけでお知らせ内容を更新できます）
+// ============================================================================
+interface AnnouncementItem {
+  id: string;
+  date: string;
+  tag: string;
+  title: string;
+  body: string;
+}
+
+const OPERATING_ANNOUNCEMENTS: AnnouncementItem[] = [
+  {
+    id: 'notice-1',
+    date: '2026.12.11',
+    tag: '重要',
+    title: '「税理士受験ラボ（無料版）」をオープンしました！',
+    body: 'メールアドレス不要・ログインIDとパスワードのみで、3人1組オンライン自習室・学習時間管理・受験生掲示板をご利用いただけます。ログインIDは再発行できないため必ずお控えください。',
+  },
+  {
+    id: 'notice-2',
+    date: '2026.12.11',
+    tag: 'ご案内',
+    title: '自習室の開放時間について（毎日 18:00〜23:00 限定）',
+    body: 'マッチング率を高めるため、自習室は毎日18:00〜23:00（18時・19時・20時・21時・22時スタートの全5回）限定で開放しています。初回（18:00〜）の事前予約は17:05から受付を開始します。',
+  },
+];
+// ============================================================================
+
+const FEEDBACK_CATEGORIES = [
+  '機能追加のご要望',
+  '使いにくい点・改善提案',
+  '不具合・エラーの報告',
+  'その他・応援メッセージ',
+] as const;
 
 function parseSubjects(raw: string | null | undefined): string[] {
   if (!raw) return ['簿記論'];
@@ -22,12 +57,19 @@ export default function HomePage() {
   const [authChecked, setAuthChecked] = useState(false);
   const [authUser, setAuthUser] = useState<{ userId: string; email: string } | null>(null);
 
-  const [viewMode, setViewMode] = useState<'LP' | 'AUTH' | 'APP'>('LP');
+  // LPをスキップし、直接ログイン・新規登録画面（AUTH）またはアプリ画面（APP）を表示
+  const [viewMode, setViewMode] = useState<'AUTH' | 'APP'>('AUTH');
   const [authInitialMode, setAuthInitialMode] = useState<'LOGIN' | 'SIGNUP'>('LOGIN');
 
   const [activeTab, setActiveTab] = useState<'LOBBY' | 'ROOM' | 'DASHBOARD'>('LOBBY');
+  const [isNoticeMinimized, setIsNoticeMinimized] = useState(false);
 
-  // 自習終了直後に表示する X（Twitter）シェア結果モーダル
+  // 目安箱モーダル状態
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
+  const [feedbackCategory, setFeedbackCategory] = useState<string>('機能追加のご要望');
+  const [feedbackText, setFeedbackText] = useState('');
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
+
   const [completedResult, setCompletedResult] = useState<{
     studiedMinutes: number;
     totalMinutesAfter: number;
@@ -45,7 +87,7 @@ export default function HomePage() {
     totalMinutes: 0,
     streakDays: 1,
     titleBadge: '駆け出し受験生',
-    planStatus: 'NONE' as 'NONE' | 'TRIAL' | 'ACTIVE' | 'EXPIRED',
+    planStatus: 'ACTIVE' as 'NONE' | 'TRIAL' | 'ACTIVE' | 'EXPIRED',
     trialEndsAt: null as string | null,
     stripeCustomerId: null as string | null,
   });
@@ -73,7 +115,7 @@ export default function HomePage() {
           totalMinutes: existing.fiscal_year_minutes || 0,
           streakDays: existing.streak_days || 1,
           titleBadge: existing.title_badge || '駆け出し受験生',
-          planStatus: (existing.plan_status || 'NONE') as any,
+          planStatus: 'ACTIVE',
           trialEndsAt: existing.trial_ends_at || null,
           stripeCustomerId: existing.stripe_customer_id || null,
         });
@@ -91,7 +133,7 @@ export default function HomePage() {
             fiscal_year_minutes: 0,
             streak_days: 1,
             title_badge: '駆け出し受験生',
-            plan_status: 'NONE',
+            plan_status: 'ACTIVE',
           })
           .select()
           .single();
@@ -107,7 +149,7 @@ export default function HomePage() {
           totalMinutes: 0,
           streakDays: 1,
           titleBadge: '駆け出し受験生',
-          planStatus: 'NONE',
+          planStatus: 'ACTIVE',
           trialEndsAt: null,
           stripeCustomerId: null,
         });
@@ -134,11 +176,14 @@ export default function HomePage() {
           const email = session.user.email || '';
           setAuthUser({ userId: session.user.id, email });
           await loadProfileAndBlocks(session.user.id, email);
+          setViewMode('APP');
         } else {
           setAuthUser(null);
+          setViewMode('AUTH');
         }
       } catch {
         setAuthUser(null);
+        setViewMode('AUTH');
       } finally {
         setAuthChecked(true);
       }
@@ -157,10 +202,10 @@ export default function HomePage() {
     } catch {}
     setAuthUser(null);
     setCurrentRoom(null);
-    setViewMode('LP');
+    setAuthInitialMode('LOGIN');
+    setViewMode('AUTH');
   };
 
-  // 本年度の目標科目を後から変更・保存する
   const handleUpdateTargetSubjects = async (nextSubjects: string[]) => {
     const cleaned = nextSubjects.length > 0 ? nextSubjects : ['簿記論'];
     const joined = cleaned.join(', ');
@@ -293,35 +338,54 @@ export default function HomePage() {
     );
   };
 
-  const isMemberUnlocked =
-    userProfile.planStatus === 'TRIAL' || userProfile.planStatus === 'ACTIVE';
+  // 目安箱の送信処理（他の会員には見えない非公開データとして保存）
+  const handleSubmitFeedback = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!feedbackText.trim() || submittingFeedback) return;
+    setSubmittingFeedback(true);
 
-  if (viewMode === 'LP') {
+    try {
+      const { error } = await supabase.from('sns_posts').insert({
+        author_id: userProfile.userId,
+        author_name: userProfile.displayName,
+        author_title: userProfile.titleBadge,
+        post_type: 'FEEDBACK',
+        title: `【目安箱】${feedbackCategory}`,
+        content: feedbackText.trim(),
+        subject_tag: userProfile.activeSubject,
+        category_tag: feedbackCategory,
+        likes_count: 0,
+        liked_by: [],
+        replies: [],
+        report_count: 0,
+        reported_by: [],
+      });
+
+      if (error) throw error;
+
+      setFeedbackText('');
+      setIsFeedbackOpen(false);
+      alert('目安箱への送信が完了しました！貴重なご意見ありがとうございます。');
+    } catch (err: any) {
+      alert('送信に失敗しました：' + (err.message || '時間をおいて再度お試しください。'));
+    } finally {
+      setSubmittingFeedback(false);
+    }
+  };
+
+  if (!authChecked) {
     return (
-      <LandingPage
-        isLoggedIn={authChecked && Boolean(authUser)}
-        onOpenAuth={(mode) => {
-          setAuthInitialMode(mode);
-          setViewMode('AUTH');
-        }}
-        onEnterApp={() => setViewMode('APP')}
-      />
+      <div className="min-h-screen bg-slate-100 text-slate-700 flex items-center justify-center text-sm">
+        読み込み中...
+      </div>
     );
   }
 
   if (viewMode === 'AUTH' || !authUser) {
-    if (!authChecked) {
-      return (
-        <div className="min-h-screen bg-slate-100 text-slate-700 flex items-center justify-center text-sm">
-          読み込み中...
-        </div>
-      );
-    }
     return (
       <div className="min-h-screen bg-slate-100 text-slate-900 px-4 py-8">
         <AuthGate
           initialMode={authInitialMode}
-          onBackToLp={() => setViewMode('LP')}
           onAuthenticated={handleAuthenticated}
         />
       </div>
@@ -329,18 +393,18 @@ export default function HomePage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900">
+    <div className="min-h-screen bg-slate-100 text-slate-900 flex flex-col">
       <header className="border-b-2 border-slate-200 bg-white sticky top-0 z-10 shadow-xs">
         <div className="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => setViewMode('LP')}
+            onClick={() => setActiveTab('LOBBY')}
             className="font-extrabold text-base tracking-tight text-slate-900 text-left hover:opacity-80 flex items-center gap-2"
-            title="トップページ（LP）へ戻る"
+            title="自習室ロビーへ戻る"
           >
             <span>📚 税理士受験ラボ</span>
-            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-600 text-white">
-              3人1組自習室
+            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-600 text-white">
+              無料版
             </span>
           </button>
           <nav className="flex flex-wrap items-center gap-2 text-xs font-bold">
@@ -352,7 +416,7 @@ export default function HomePage() {
                   : 'bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200'
               }`}
             >
-              🚪 自習室ロビー {!isMemberUnlocked && '🔒'}
+              🚪 自習室ロビー
             </button>
             {currentRoom && (
               <button
@@ -374,7 +438,14 @@ export default function HomePage() {
                   : 'bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200'
               }`}
             >
-              📊 学習時間比較 ＆ 掲示板 {!isMemberUnlocked && '🔒'}
+              📊 学習時間比較 ＆ 掲示板
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsFeedbackOpen(true)}
+              className="px-3.5 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 transition"
+            >
+              📮 目安箱
             </button>
             <button
               onClick={handleLogout}
@@ -386,14 +457,72 @@ export default function HomePage() {
         </div>
       </header>
 
-      <main className="py-6 px-4">
-        <SubscriptionGate
-          userId={userProfile.userId}
-          email={userProfile.email}
-          planStatus={userProfile.planStatus}
-          trialEndsAt={userProfile.trialEndsAt}
-          stripeCustomerId={userProfile.stripeCustomerId}
-        >
+      <main className="flex-1 py-6 px-4 space-y-6">
+        {/* 目立つ運営からのお知らせ欄（自習室入室中以外の全画面最上部に表示） */}
+        {activeTab !== 'ROOM' && OPERATING_ANNOUNCEMENTS.length > 0 && (
+          <section
+            aria-label="運営からのお知らせ"
+            className="max-w-5xl mx-auto bg-white border-2 border-amber-400 border-l-8 border-l-amber-500 rounded-2xl shadow-md overflow-hidden"
+          >
+            <div className="bg-amber-50 border-b border-amber-200 px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="text-xs sm:text-sm font-extrabold px-3 py-0.5 rounded-md bg-amber-500 text-white shadow-2xs">
+                  📢 運営からのお知らせ
+                </span>
+                <span className="text-xs font-bold text-amber-950">
+                  最新情報・ルールのご案内（{OPERATING_ANNOUNCEMENTS.length}件）
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsFeedbackOpen(true)}
+                  className="text-xs font-extrabold px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white shadow-2xs transition shrink-0"
+                >
+                  📮 運営へ要望・目安箱を送る
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsNoticeMinimized(!isNoticeMinimized)}
+                  className="text-xs font-extrabold px-3 py-1 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 transition shrink-0"
+                >
+                  {isNoticeMinimized ? '▼ 開く' : '▲ 折りたたむ'}
+                </button>
+              </div>
+            </div>
+
+            {!isNoticeMinimized && (
+              <div className="p-4 sm:p-5 divide-y divide-slate-200">
+                {OPERATING_ANNOUNCEMENTS.map((item) => (
+                  <div key={item.id} className="py-3 first:pt-0 last:pb-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`text-[11px] font-extrabold px-2 py-0.5 rounded ${
+                          item.tag === '重要'
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-blue-600 text-white'
+                        }`}
+                      >
+                        {item.tag}
+                      </span>
+                      <span className="text-xs font-mono font-bold text-slate-500">
+                        {item.date}
+                      </span>
+                      <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                        {item.title}
+                      </h3>
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-700 leading-relaxed pl-0 sm:pl-1">
+                      {item.body}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        <SubscriptionGate>
           {activeTab === 'LOBBY' && (
             <StudyLobby
               userId={userProfile.userId}
@@ -451,6 +580,109 @@ export default function HomePage() {
           )}
         </SubscriptionGate>
       </main>
+
+      {/* フッター常設の目安箱バナー */}
+      {activeTab !== 'ROOM' && (
+        <footer className="max-w-5xl w-full mx-auto px-4 pb-8">
+          <div className="bg-white border-2 border-slate-200 rounded-2xl p-5 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xs">
+            <div className="space-y-1 text-center sm:text-left">
+              <div className="text-sm font-extrabold text-slate-900">
+                📮 運営への目安箱（ご要望・不具合報告）
+              </div>
+              <p className="text-xs text-slate-600">
+                「こんな機能がほしい」「ここが使いにくい」「エラーが出た」など、運営に直接届きます（他の会員には公開されません）。
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsFeedbackOpen(true)}
+              className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-black text-white font-extrabold text-xs shrink-0 shadow-xs transition"
+            >
+              📮 目安箱に投稿する
+            </button>
+          </div>
+        </footer>
+      )}
+
+      {/* 運営への目安箱モーダル */}
+      {isFeedbackOpen && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white border-2 border-amber-400 rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl text-slate-900">
+            <div className="bg-amber-500 text-white px-6 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="text-lg">📮</span>
+                <h3 className="text-base sm:text-lg font-extrabold">運営への目安箱</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsFeedbackOpen(false)}
+                className="text-white/90 hover:text-white font-extrabold text-sm px-2 py-1"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitFeedback} className="p-6 space-y-4">
+              <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 border border-slate-200 rounded-xl p-3">
+                いただいたご意見・不具合報告は運営のみが閲覧し、他の利用者には一切公開されません。サービス改善の参考にさせていただきます。
+              </p>
+
+              <div>
+                <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
+                  ご用件の種類
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {FEEDBACK_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setFeedbackCategory(cat)}
+                      className={`px-3 py-2 rounded-xl text-xs font-extrabold border text-left transition ${
+                        feedbackCategory === cat
+                          ? 'bg-amber-500 text-white border-amber-500 shadow-2xs'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-amber-50'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
+                  メッセージ内容
+                </label>
+                <textarea
+                  rows={5}
+                  required
+                  value={feedbackText}
+                  onChange={(e) => setFeedbackText(e.target.value)}
+                  placeholder="例：自習室にこういう機能があると嬉しいです／〇〇の画面でボタンが押しづらかったです..."
+                  className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsFeedbackOpen(false)}
+                  className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition"
+                >
+                  キャンセル
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingFeedback}
+                  className="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white font-extrabold text-xs sm:text-sm shadow-sm transition"
+                >
+                  {submittingFeedback ? '送信中...' : '📮 運営へ送信する'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* 自習終了直後に自動表示される結果＆X（Twitter）投稿モーダル */}
       {completedResult && (
