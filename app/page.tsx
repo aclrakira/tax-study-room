@@ -57,9 +57,9 @@ export default function HomePage() {
   const [authChecked, setAuthChecked] = useState(false);
   const [authUser, setAuthUser] = useState<{ userId: string; email: string } | null>(null);
 
-  // LPをスキップし、直接ログイン・新規登録画面（AUTH）またはアプリ画面（APP）を表示
+  // LPをスキップし、直接「新規登録（ID作成）」画面を表示
   const [viewMode, setViewMode] = useState<'AUTH' | 'APP'>('AUTH');
-  const [authInitialMode, setAuthInitialMode] = useState<'LOGIN' | 'SIGNUP'>('LOGIN');
+  const [authInitialMode, setAuthInitialMode] = useState<'LOGIN' | 'SIGNUP'>('SIGNUP');
 
   const [activeTab, setActiveTab] = useState<'LOBBY' | 'ROOM' | 'DASHBOARD'>('LOBBY');
   const [isNoticeMinimized, setIsNoticeMinimized] = useState(false);
